@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Shell } from "@/components/Shell";
 import { formatIST } from "@/lib/time";
-import { STAGE_LABEL } from "@/lib/stages";
+import { STAGE_LABEL, scanPointFor } from "@/lib/stages";
 import type { StaffOrder } from "@/lib/views";
 import { readJson } from "@/lib/http";
 
@@ -88,7 +88,8 @@ export default function BoardPage() {
                     {t.recollect && t.stage === "registered" && <span className="ml-2 text-xs text-red-700">new sample needed</span>}
                     {t.history.some((h) => h.note === "scan missed") && (
                       <span className="ml-2 rounded bg-slate-100 px-1.5 text-xs text-slate-600">
-                        {t.history.filter((h) => h.note === "scan missed").length} missed scan(s)
+                        missed:{" "}
+                        {[...new Set(t.history.filter((h) => h.note === "scan missed").map((h) => scanPointFor(h.stage, t.section)))].join(", ")}
                       </span>
                     )}
                   </span>

@@ -37,3 +37,13 @@ export type OrderDTO = {
 export function stageIndex(s: Stage): number {
   return STAGES.indexOf(s);
 }
+// Which scan should have recorded this stage. Used to say WHICH scan was missed, not just how many.
+export function scanPointFor(stage: Stage, section: string): string {
+  switch (stage) {
+    case "collected": return "Collection";
+    case "in_lab": return "Lab reception";
+    case "testing": return `${section} loading`;
+    case "checking": return `${section} results out`;
+    default: return STAGE_LABEL[stage];
+  }
+}

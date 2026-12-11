@@ -2,8 +2,7 @@ import { route } from "@/lib/api";
 import { connectDB } from "@/lib/db";
 import { Order } from "@/lib/models";
 import { getTest, SECTIONS, type Section } from "@/lib/catalog";
-import { STAGES, STAGE_LABEL, stageIndex, type Stage } from "@/lib/stages";
-
+import { STAGES, STAGE_LABEL, scanPointFor, stageIndex, type Stage } from "@/lib/stages";
 // One scan moves every matching test of the sample one step at this station.
 // Stations: "collection", "reception", "<Section>:load", "<Section>:out", "reject".
 type Rule = { from: Stage; to: Stage; section?: Section };
@@ -33,7 +32,7 @@ export const POST = route(async function postHandler(req: Request) {
   const now = new Date();
   const moved: string[] = [];
   const blocked: string[] = [];
-  let missed = 0;
+  const missed = new Set<string>();
   for (const t of doc.tests) {
     if (rule.section && getTest(t.code).section !== rule.section) continue;
     const from = stageIndex(t.stage as Stage);
@@ -48,7 +47,7 @@ export const POST = route(async function postHandler(req: Request) {
     // fill in the skipped steps, marked so the board can show where scans get missed.
     for (let i = from + 1; i < to; i++) {
       t.history.push({ stage: STAGES[i], at: now, note: "scan missed" });
-      missed++;
+      missed.add(scanPointFor(STAGES[i], getTest(t.code).section));
     }
     t.stage = rule.to;
     t.history.push({ stage: rule.to, at: now });
@@ -74,8 +73,7 @@ export const POST = route(async function postHandler(req: Request) {
     });
   }
   await doc.save();
-  const extra = missed > 0 ? ` (filled in ${missed} missed scan${missed > 1 ? "s" : ""})` : "";
-  return Response.json({ ok: true, message: `${sampleId}: ${moved.join(", ")} → ${STAGE_LABEL[rule.to]}${extra}` });
+  const extra = missed.size > 0 ? ` (missed scan filled in: ${[...missed].join(", ")})` : ""; return Response.json({ ok: true, message: `${sampleId}: ${moved.join(", ")} → ${STAGE_LABEL[rule.to]}${extra}` });
 });
 
 // The tube can't be used (clotted, leaked, wrong tube, kept too warm). Every test on it
