@@ -1,69 +1,31 @@
-import Image from "next/image";
+import Link from "next/link";
+
+const cards = [
+  { href: "/register", who: "Front desk", title: "Register a sample", text: "Pick tests and delivery. The patient gets a tracking link at once." },
+  { href: "/board", who: "Front desk / owner", title: "Desk board", text: "Every open sample, its estimate, and where anything is stuck." },
+  { href: "/station", who: "Lab staff", title: "Scan station", text: "Scan a label to move it to the next stage. Check results, release reports." },
+  { href: "/poster", who: "Waiting room", title: "QR poster", text: "Patients scan it, enter sample ID + last 4 phone digits." },
+];
 
 export default function Home() {
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
+    <main className="mx-auto max-w-3xl px-4 py-10">
+      <p className="text-sm font-semibold text-teal-700">SwaLab prototype</p>
+      <h1 className="mt-1 text-3xl font-semibold">Parcel-style tracking for lab reports</h1>
+      <p className="mt-3 text-slate-600">
+        We can&apos;t make tests run faster. This makes the wait visible and honest: every test is scanned as it
+        moves, the estimate is worked out from where it really is, and patients can check progress themselves.
+      </p>
+      <p className="mt-2 text-xs text-slate-500">All patients, phone numbers and test timings here are mocked. No messages are actually sent.</p>
+      <div className="mt-8 grid gap-4 sm:grid-cols-2">
+        {cards.map((c) => (
+          <Link key={c.href} href={c.href} className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm hover:border-teal-400">
+            <p className="text-xs font-medium uppercase tracking-wide text-slate-500">{c.who}</p>
+            <h2 className="mt-1 text-lg font-semibold">{c.title}</h2>
+            <p className="mt-1 text-sm text-slate-600">{c.text}</p>
+          </Link>
+        ))}
+      </div>
+    </main>
   );
 }

@@ -1,0 +1,42 @@
+// MOCKED DATA: a small test menu with made-up but realistic timings.
+// Not taken from any real lab. Times are in minutes; batch times are lab-local (IST).
+
+export type Section = "Haematology" | "Biochemistry" | "Hormones" | "Microbiology";
+
+export type CatalogTest = {
+  code: string;
+  name: string; // shown to staff
+  patientName: string; // plain words shown to patients
+  section: Section;
+  mode: "continuous" | "batch";
+  runMinutes: number; // time on the analyser / incubation
+  batchTimes?: string[]; // "HH:MM" lab-local, only for batch tests
+  doctorReview: boolean; // needs a doctor to look before release
+};
+
+export const CATALOG: CatalogTest[] = [
+  { code: "CBC", name: "Complete Blood Count (CBC)", patientName: "Blood count", section: "Haematology", mode: "continuous", runMinutes: 60, doctorReview: false },
+  { code: "LIPID", name: "Lipid Profile", patientName: "Cholesterol (lipid) test", section: "Biochemistry", mode: "continuous", runMinutes: 120, doctorReview: false },
+  { code: "TSH", name: "Thyroid Profile (T3, T4, TSH)", patientName: "Thyroid test", section: "Hormones", mode: "batch", runMinutes: 120, batchTimes: ["14:00", "20:00"], doctorReview: false },
+  { code: "HBA1C", name: "HbA1c", patientName: "3-month sugar (HbA1c)", section: "Biochemistry", mode: "batch", runMinutes: 90, batchTimes: ["11:00"], doctorReview: false },
+  { code: "URINE_CS", name: "Urine Culture & Sensitivity", patientName: "Urine infection test (culture)", section: "Microbiology", mode: "continuous", runMinutes: 48 * 60, doctorReview: true },
+];
+
+export const SECTIONS: Section[] = ["Haematology", "Biochemistry", "Hormones", "Microbiology"];
+
+export function getTest(code: string): CatalogTest {
+  const t = CATALOG.find((c) => c.code === code);
+  if (!t) throw new Error(`Unknown test ${code}`);
+  return t;
+}
+
+// Fixed assumptions used by the estimate (also mocked, documented in the README).
+export const ASSUME = {
+  collectMinutes: 15, // registered -> sample taken at the counter
+  toLabMinutes: 45, // collected -> received at the lab bench
+  queueMinutes: 30, // received -> loaded on a continuous analyser
+  checkMinutes: 30, // result out -> technician check done
+  doctorMinutes: 60, // extra wait when any test needs a doctor's review
+  releaseMinutes: 30, // all checks done -> report released
+  hours: { weekday: ["07:00", "21:00"], sunday: ["07:00", "13:00"] } as const,
+};
