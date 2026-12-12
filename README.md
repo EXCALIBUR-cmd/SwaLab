@@ -1,36 +1,64 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# SwaLab: parcel-style tracking for lab reports
 
-## Getting Started
+**Scenario B: Diagnostic lab.** Live demo: _add Vercel link_ · All patients, phone numbers and test timings are **mocked**. No messages are actually sent.
 
-First, run the development server:
+## The problem (in my words)
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+<!-- REWRITE IN YOUR OWN WORDS -->
+Patients get anxious waiting for reports and keep calling the help desk, but the desk can't answer them: nobody records where a sample is, so the delivery time it gives is a guess. Reports are slow partly because analysis takes time, and one sample often has several tests that finish at different times (some run only in fixed batches, some get repeated). I can't make tests run faster, but I can make the wait **visible and honest**, like tracking a parcel in a shopping app.
+
+**Primary user:** the patient, through a tracking link. The front desk opens the same page when someone calls instead of guessing.
+
+## How it works
+
+```mermaid
+flowchart LR
+  A[Front desk registers sample] -->|WhatsApp/SMS with tracking link| P[Patient tracking page]
+  A --> L[Barcode label on tube]
+  L --> S[Scan at each step: collection, reception, machine load, results out]
+  S --> C{Technician check}
+  C -->|Result OK| R[Release desk, after doctor sign-off]
+  C -->|Repeat test| S
+  C -->|Tube unusable| N[Patient asked for a new sample]
+  S --> E[Estimate recalculated from where each test really is]
+  E --> P
+  E --> B[Desk board: stuck samples, missed scans, ready to release]
+  Q[QR poster in waiting room] -->|Sample ID + last 4 phone digits| P
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+1. **Register:** the desk picks tests and delivery (WhatsApp, SMS, email or collect at lab). The patient instantly gets a tracking link listing the tests in plain words. Double registrations get a warning.
+2. **Scan:** whoever already does each step scans the tube; one scan moves only the matching tests. Missed scans are filled in and named on the board; an unusable tube is blocked until a fresh sample is taken.
+3. **Estimate:** per test, from its real stage, batch run times and staff hours. The report time is the slowest test plus release. Never a time in the past; no time at all while waiting for a new sample.
+4. **Release:** a deliberate human step, refused until every test is done.
+5. **Desk board:** open samples with "stuck" (and where), "ready to release" and "call patient" flags.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+**Privacy:** the patient page shows progress only, never results or phone numbers. Delivery is set only at the desk, not from the public link. The QR lookup also needs the last 4 phone digits, because sample IDs run in order.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## What I chose not to solve, and why
 
-## Learn More
+- **Staff login and roles:** essential (only the doctor should release), but a half-built login would look like security without being it.
+- **Making tests faster or automating doctor review:** out of my control; a wrong report is worse than a late one.
+- **Offline scanning for home collection, machine breakdowns, holidays, editing or cancelling orders:** real, but each is its own feature.
+- **Real WhatsApp/SMS sending:** mocked; a real version would use an SMS gateway or the WhatsApp Business API.
 
-To learn more about Next.js, take a look at the following resources:
+## Assumptions
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+- Staff hours 7 AM to 9 PM, Sunday 7 AM to 1 PM; machines can run overnight. Festival closures not modelled.
+- Test timings, batch times and step durations are made up (`src/lib/catalog.ts`); a real lab would supply them.
+- Labels are already printed; each station is a scanner where the work already happens, so no extra staff.
+- One order = one sample moving together through collection and reception.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## How to run
 
-## Deploy on Vercel
+Live: _add Vercel link_. Try **Register → open the tracking link → Scan station**, scanning the sample ID at each station in order.
+Locally: `npm install`, put `MONGODB_URI=<Atlas connection string>` in `.env.local`, `npm run dev`. `npm test` runs 13 unit tests (estimate rules, patient privacy). Stack: Next.js 16, TypeScript, Tailwind, MongoDB Atlas free tier, Vercel.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## With five more hours
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+1. Staff login with roles; release limited to the doctor.
+2. API tests against a test database for the safety rules (currently tested by hand).
+3. Rate limiting on the QR lookup, and tracking links that expire after release.
+4. Home-collection source at registration (longer transport time) and offline scan queueing.
+5. A patient timeline with the time of each step, and a short "running late" message when a test is stuck.
+
+AI use and where it went wrong: see [AI_LOG.md](AI_LOG.md).
