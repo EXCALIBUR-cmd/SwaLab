@@ -2,8 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
-import { STAGES, STAGE_LABEL, stageIndex } from "@/lib/stages";
-import { formatIST } from "@/lib/time";
+import { formatIST, formatStepTime } from "@/lib/time";
 import type { PatientOrder } from "@/lib/views";
 import { readJson } from "@/lib/http";
 
@@ -65,7 +64,7 @@ export function Tracker() {
           </>
         ) : (
           <>
-            <p className="text-sm text-slate-500">Full report expected by</p>
+            <p className="text-sm text-slate-500">Full report sent to you by</p>
             <p className="mt-1 text-2xl font-semibold">{formatIST(order.reportEta)}</p>
             <p className="mt-2 text-sm text-slate-600">
               {order.doneCount} of {total} test{total > 1 ? "s" : ""} complete
@@ -78,26 +77,44 @@ export function Tracker() {
       </section>
 
       <ul className="mt-5 space-y-4">
-        {order.tests.map((t) => {
-          const at = stageIndex(t.stage);
-          return (
-            <li key={t.name} className="rounded-2xl bg-white p-4 shadow-sm">
-              <div className="flex items-baseline justify-between gap-2">
-                <h2 className="font-semibold">{t.name}</h2>
-                {t.stage !== "done" && t.eta && <span className="text-xs text-slate-500">by {formatIST(t.eta)}</span>}
-              </div>
-              <p className={`mt-1 text-sm ${t.repeat && t.stage !== "done" ? "text-amber-700" : "text-slate-600"}`}>{t.message}</p>
-              <ol className="mt-3 flex gap-1">
-                {STAGES.map((s, i) => (
-                  <li key={s} className="flex-1" title={STAGE_LABEL[s]}>
-                    <div className={`h-1.5 rounded-full ${i <= at ? "bg-teal-600" : "bg-slate-200"}`} />
-                  </li>
-                ))}
-              </ol>
-              <p className="mt-1 text-xs text-slate-500">{STAGE_LABEL[t.stage]}</p>
-            </li>
-          );
-        })}
+        {order.tests.map((t) => (
+          <li key={t.name} className="rounded-2xl bg-white p-4 shadow-sm">
+            <div className="flex items-baseline justify-between gap-2">
+              <h2 className="font-semibold">{t.name}</h2>
+              {t.stage === "done" ? (
+                <span className="text-xs font-medium text-emerald-700">Done</span>
+              ) : (
+                t.eta && <span className="text-right text-xs text-slate-500">Result checked by<br /><strong className="text-slate-700">{formatIST(t.eta)}</strong></span>
+              )}
+            </div>
+            <p className={`mt-1 text-sm ${t.recollect ? "text-red-700" : "text-slate-600"}`}>{t.message}</p>
+            {t.late && (
+              <p className="mt-1 text-sm text-amber-700">Running a little behind. The lab can see this and is on it.</p>
+            )}
+            <ol className="mt-3">
+              {t.steps.map((step, i) => (
+                <li key={step.label} className="relative flex gap-3 pb-3 last:pb-0">
+                  {i < t.steps.length - 1 && (
+                    <span className={`absolute left-[7px] top-4 h-full w-0.5 ${step.state === "done" ? "bg-teal-600" : "bg-slate-200"}`} />
+                  )}
+                  <span
+                    className={`relative z-10 mt-0.5 h-4 w-4 shrink-0 rounded-full border-2 ${
+                      step.state === "done"
+                        ? "border-teal-600 bg-teal-600"
+                        : step.state === "current"
+                          ? "border-teal-600 bg-white ring-4 ring-teal-100"
+                          : "border-slate-300 bg-white"
+                    }`}
+                  />
+                  <span className={`flex-1 text-sm ${step.state === "todo" ? "text-slate-400" : "text-slate-800"} ${step.state === "current" ? "font-semibold" : ""}`}>
+                    {step.label}
+                  </span>
+                  {step.at && <span className="text-xs text-slate-500">{formatStepTime(step.at)}</span>}
+                </li>
+              ))}
+            </ol>
+          </li>
+        ))}
       </ul>
 
       <p className="mt-6 text-center text-xs text-slate-400">

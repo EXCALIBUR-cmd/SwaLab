@@ -34,7 +34,10 @@ AI used: Claude (planning, code drafts, debugging help). I made the product deci
 - The code existed before these tests, so they are regression tests, not test-first. To check they can actually fail, I broke the code on purpose six ways (e.g. treating Sunday like a weekday, ignoring staff hours, leaking the tracking token). Each break turned at least one test red.
 - API safety rules (release blocked, unusable tube blocked, QR lookup) were tested by hand in the browser; API tests against a test database would be next.
 
-## Noted, not done yet
+## UI improvements after testing
 
-- The test card time ("result checked by") and the report time ("sent to you by") can confuse patients. They need clearer labels.
-- The check desk should say why there is nothing to do (e.g. "not ready for checking yet").
+- Patient page: parcel-style timeline with the time of each step; a step filled in after a missed scan shows no time, because we don't know when it really happened.
+- Clearer labels: "Result checked by" on each test and "Full report sent to you by" at the top (I had been confused by two different times myself).
+- Honest "running a little behind" note on the patient page when a test is stuck.
+- Desk board: urgent samples first (new sample needed, stuck, ready to release), and search by sample ID or last 4 phone digits for when a patient calls.
+- Scan station: a beep for OK and a double low beep for refused, since gloved staff often aren't looking at the screen; the check desk explains why there's nothing to check.

@@ -20,6 +20,16 @@ export function nextBatch(from: Date, times: string[]): Date {
   throw new Error("no batch found");
 }
 
+/** "4:20 pm" for today, otherwise the full date and time (IST). Keeps a timeline readable. */
+export function formatStepTime(d: Date | string, now: Date = new Date()): string {
+  const day = (x: Date) => x.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" });
+  const date = new Date(d);
+  if (day(date) === day(now)) {
+    return date.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" });
+  }
+  return formatIST(date);
+}
+
 export function formatIST(d: Date | string): string {
   return new Date(d).toLocaleString("en-IN", {
     timeZone: "Asia/Kolkata",

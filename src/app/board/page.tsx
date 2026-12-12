@@ -24,6 +24,7 @@ function hm(min: number) {
 export default function BoardPage() {
   const [orders, setOrders] = useState<StaffOrder[] | null>(null);
   const [error, setError] = useState("");
+  const [query, setQuery] = useState("");
 
   useEffect(() => {
     let alive = true;
@@ -44,11 +45,26 @@ export default function BoardPage() {
   // All tests finished but nobody has released the report yet: a delay the patient feels too.
   const isReady = (o: StaffOrder) => !o.releasedAt && o.tests.every((t) => t.stage === "done");
   const needsSample = (o: StaffOrder) => !o.releasedAt && o.tests.some((t) => t.recollect && t.stage === "registered");
+  const isStuck = (o: StaffOrder) => !o.releasedAt && o.tests.some((t) => t.overdue > 0);
+
+  // What needs a person first: call a patient, unblock a stuck sample, release a finished report.
+  const priority = (o: StaffOrder) => (needsSample(o) ? 0 : isStuck(o) ? 1 : isReady(o) ? 2 : o.releasedAt ? 4 : 3);
+  // A patient on the phone gives their sample ID or the last 4 digits of their number.
+  const q = query.trim().toUpperCase();
+  const shown = (orders ?? [])
+    .filter((o) => !q || o.sampleId.includes(q) || (/^\d{4}$/.test(q) && o.phoneMasked.endsWith(q)))
+    .sort((a, b) => priority(a) - priority(b) || b.createdAt.localeCompare(a.createdAt));
   const recollect = orders?.filter(needsSample).length ?? 0;
   const ready = orders?.filter(isReady).length ?? 0;
 
   return (
     <Shell title="Desk board">
+      <input
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        placeholder="Find by sample ID or last 4 digits of the phone number"
+        className="mb-3 w-full max-w-md rounded-lg border bg-white px-3 py-2"
+      />
       <p className="mb-4 text-sm text-slate-600">
         Refreshes every 10 seconds.{" "}
         {ready > 0 && <strong className="text-teal-800">{ready} report(s) ready to release. </strong>}
@@ -59,8 +75,12 @@ export default function BoardPage() {
       {!orders && !error && <p>Loading…</p>}
       {orders?.length === 0 && <p className="text-slate-500">No samples yet. Register one first.</p>}
       <div className="space-y-3">
-        {orders?.map((o) => (
-          <article key={o.sampleId} className="rounded-xl border bg-white p-4">
+        {orders && orders.length > 0 && shown.length === 0 && <p className="text-slate-500">No sample matches “{query}”.</p>}
+        {shown.map((o) => (
+          <article
+            key={o.sampleId}
+            className={`rounded-xl border p-4 ${needsSample(o) ? "border-red-400 bg-red-50" : "bg-white"}`}
+          >
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <div>
                 <span className="font-mono font-semibold">{o.sampleId}</span>
@@ -94,8 +114,8 @@ export default function BoardPage() {
                     )}
                   </span>
                   <span className="flex items-center gap-2">
-                    {t.overdue > 0 && <span className="rounded bg-red-100 px-2 py-0.5 text-xs text-red-800">stuck +{hm(t.overdue)}</span>}
-                    <span className={`rounded px-2 py-0.5 text-xs ${STAGE_COLOR[t.stage]}`}>{STAGE_LABEL[t.stage]}</span>
+                    {t.overdue > 0 && <span className="whitespace-nowrap rounded bg-red-100 px-2 py-0.5 text-xs text-red-800">stuck +{hm(t.overdue)}</span>}
+                    <span className={`whitespace-nowrap rounded px-2 py-0.5 text-xs ${STAGE_COLOR[t.stage]}`}>{STAGE_LABEL[t.stage]}</span>
                   </span>
                 </li>
               ))}

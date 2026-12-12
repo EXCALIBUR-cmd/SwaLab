@@ -28,7 +28,7 @@ flowchart LR
 
 1. **Register:** the desk picks tests and delivery (WhatsApp, SMS, email or collect at lab). The patient instantly gets a tracking link listing the tests in plain words. Double registrations get a warning.
 2. **Scan:** whoever already does each step scans the tube; one scan moves only the matching tests. Missed scans are filled in and named on the board; an unusable tube is blocked until a fresh sample is taken.
-3. **Estimate:** per test, from its real stage, batch run times and staff hours. The report time is the slowest test plus release. Never a time in the past; no time at all while waiting for a new sample.
+3. **Estimate:** per test, from its real stage, batch run times and staff hours. The report time is the slowest test plus release. Never a time in the past; no time at all while waiting for a new sample. The patient sees a parcel-style timeline with the time of each step, and an honest "running a little behind" note when a test is stuck.
 4. **Release:** a deliberate human step, refused until every test is done.
 5. **Desk board:** open samples with "stuck" (and where), "ready to release" and "call patient" flags.
 
@@ -59,6 +59,6 @@ Locally: `npm install`, put `MONGODB_URI=<Atlas connection string>` in `.env.loc
 2. API tests against a test database for the safety rules (currently tested by hand).
 3. Rate limiting on the QR lookup, and tracking links that expire after release.
 4. Home-collection source at registration (longer transport time) and offline scan queueing.
-5. A patient timeline with the time of each step, and a short "running late" message when a test is stuck.
+5. Editing or cancelling an order, and resending the link after correcting a wrong phone number.
 
 AI use and where it went wrong: see [AI_LOG.md](AI_LOG.md).

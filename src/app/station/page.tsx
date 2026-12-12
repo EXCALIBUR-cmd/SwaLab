@@ -39,6 +39,26 @@ function readStation() {
 }
 
 type Feedback = { ok: boolean; message: string } | null;
+
+// Gloved staff often aren't looking at the screen: one high beep = done, two low beeps = refused.
+function beep(ok: boolean) {
+  try {
+    const ctx = new AudioContext();
+    const tones = ok ? [{ f: 880, t: 0 }] : [{ f: 220, t: 0 }, { f: 220, t: 0.22 }];
+    for (const { f, t } of tones) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.frequency.value = f;
+      gain.gain.value = 0.15;
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(ctx.currentTime + t);
+      osc.stop(ctx.currentTime + t + 0.15);
+    }
+    setTimeout(() => ctx.close(), 800);
+  } catch {
+    // No sound available: the coloured message is still shown.
+  }
+}
 type CheckTest = { code: string; name: string; stage: Stage; repeat: boolean };
 
 export default function StationPage() {
@@ -74,18 +94,23 @@ export default function StationPage() {
     if (station === "verify") {
       const res = await fetch(`/api/verify?sampleId=${encodeURIComponent(sampleId)}`);
       const data = await readJson(res);
-      if (!data.ok) return setFeedback({ ok: false, message: data.message });
+      if (!data.ok) {
+        beep(false);
+        return setFeedback({ ok: false, message: data.message });
+      }
       setChecking({ sampleId, tests: data.tests as CheckTest[] });
       setFeedback(null);
       return;
     }
     const data = station === "release" ? await post("/api/release", { sampleId }) : await post("/api/scan", { sampleId, station });
+    beep(!!data.ok);
     setFeedback({ ok: !!data.ok, message: data.message });
   }
 
   async function verify(t: CheckTest, action: "ok" | "repeat") {
     if (!checking) return;
     const data = await post("/api/verify", { sampleId: checking.sampleId, code: t.code, action });
+    beep(!!data.ok);
     setFeedback({ ok: !!data.ok, message: data.message });
     const res = await fetch(`/api/verify?sampleId=${encodeURIComponent(checking.sampleId)}`);
     const fresh = await readJson(res);
@@ -129,6 +154,12 @@ export default function StationPage() {
       {station === "verify" && checking && (
         <section className="mt-6 max-w-2xl rounded-xl border bg-white p-4">
           <h2 className="font-mono font-semibold">{checking.sampleId}</h2>
+          {!checking.tests.some((t) => t.stage === "checking") && (
+            <p className="mt-2 rounded-lg bg-slate-100 p-2 text-sm text-slate-700">
+              Nothing to check on this sample right now. A test appears here once it has been scanned at its
+              section&apos;s &ldquo;results out&rdquo; station.
+            </p>
+          )}
           <ul className="mt-3 space-y-2">
             {checking.tests.map((t) => (
               <li key={t.code} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3">
