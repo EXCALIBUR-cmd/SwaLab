@@ -62,7 +62,7 @@ export default function BoardPage() {
       <input
         value={query}
         onChange={(e) => setQuery(e.target.value)}
-        placeholder="Find by sample ID or last 4 digits of the phone number"
+        placeholder="Search sample ID or last 4 phone digits"
         className="mb-3 w-full max-w-md rounded-lg border bg-white px-3 py-2"
       />
       <p className="mb-4 text-sm text-slate-600">
@@ -86,17 +86,17 @@ export default function BoardPage() {
                 <span className="font-mono font-semibold">{o.sampleId}</span>
                 <span className="ml-3 text-sm text-slate-500">{o.phoneMasked}</span>
               </div>
-              <div className="text-sm">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
                 {o.releasedAt ? (
                   <span className="text-emerald-700">Released {formatIST(o.releasedAt)}</span>
                 ) : isReady(o) ? (
-                  <span className="rounded-full bg-teal-700 px-3 py-1 text-white">Ready to release</span>
+                  <span className="whitespace-nowrap rounded-full bg-teal-700 px-3 py-1 text-white">Ready to release</span>
                 ) : needsSample(o) || !o.reportEta ? (
-                  <span className="rounded-full bg-red-700 px-3 py-1 text-white">Call patient: new sample needed</span>
+                  <span className="whitespace-nowrap rounded-full bg-red-700 px-3 py-1 text-white">Call patient: new sample needed</span>
                 ) : (
-                  <>Report by <strong>{formatIST(o.reportEta)}</strong></>
+                  <span>Report by <strong>{formatIST(o.reportEta)}</strong></span>
                 )}
-                <a href={`/track/${o.trackingToken}`} target="_blank" className="ml-3 text-teal-700 underline">patient view</a>
+                <a href={`/track/${o.trackingToken}`} target="_blank" className="text-teal-700 underline">patient view</a>
               </div>
             </div>
             <ul className="mt-3 grid gap-2 sm:grid-cols-2">

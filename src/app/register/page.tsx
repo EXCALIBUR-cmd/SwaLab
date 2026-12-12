@@ -64,23 +64,24 @@ export default function RegisterPage() {
         <div className="grid gap-6 md:grid-cols-2">
           <section className="rounded-xl border bg-white p-5">
             <h2 className="font-semibold">Print this label</h2>
-            <div className="mt-3 inline-block rounded border border-dashed p-3">
-              <Barcode value={result.order.sampleId} height={50} fontSize={14} />
+            {/* Bar width 1.3 keeps the label inside a phone screen; still easy to scan when printed. */}
+            <div className="mt-3 inline-block max-w-full overflow-x-auto rounded border border-dashed p-3">
+              <Barcode value={result.order.sampleId} width={1.3} height={50} fontSize={14} />
             </div>
             <ul className="mt-4 space-y-1 text-sm">
               {result.order.tests.map((t) => (
                 <li key={t.name} className="flex justify-between gap-4">
                   <span>{t.name}</span>
-                  <span className="text-slate-500">{formatIST(t.eta)}</span>
+                  <span className="shrink-0 text-right text-slate-500">{formatIST(t.eta)}</span>
                 </li>
               ))}
             </ul>
             <p className="mt-3 text-sm">
               Full report expected: <strong>{formatIST(result.order.reportEta)}</strong>
             </p>
-            <div className="mt-5 flex gap-2">
-              <a href={result.link} target="_blank" className="rounded-lg bg-teal-700 px-4 py-2 text-sm text-white">Open tracking page</a>
-              <button onClick={reset} className="rounded-lg border px-4 py-2 text-sm">Register next</button>
+            <div className="mt-5 flex flex-wrap gap-2">
+              <a href={result.link} target="_blank" className="whitespace-nowrap rounded-lg bg-teal-700 px-4 py-2 text-sm text-white">Open tracking page</a>
+              <button onClick={reset} className="whitespace-nowrap rounded-lg border px-4 py-2 text-sm">Register next</button>
             </div>
           </section>
 
