@@ -27,6 +27,13 @@ AI used: Claude (planning, code drafts, debugging help). I made the product deci
 - **Staff login and roles:** I raised it. I chose not to build it in this time box and documented it, because a half-built login would look like security without being security.
 - **Polling instead of WebSockets:** I chose the simpler option on purpose; a 10-second refresh is enough here.
 
+## Testing
+
+- I chose which behaviours to test (following Matt Pocock's `tdd` skill: test only at agreed public seams). 13 unit tests cover the estimate rules (batch runs, staff hours, short Sunday, weekend cultures, delays, "stuck") and patient-page privacy.
+- Expected times are worked out by hand from the mocked timings, not recomputed with the code's formulas, so a test can disagree with the code.
+- The code existed before these tests, so they are regression tests, not test-first. To check they can actually fail, I broke the code on purpose six ways (e.g. treating Sunday like a weekday, ignoring staff hours, leaking the tracking token). Each break turned at least one test red.
+- API safety rules (release blocked, unusable tube blocked, QR lookup) were tested by hand in the browser; API tests against a test database would be next.
+
 ## Noted, not done yet
 
 - The test card time ("result checked by") and the report time ("sent to you by") can confuse patients. They need clearer labels.
