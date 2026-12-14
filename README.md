@@ -4,7 +4,6 @@
 
 ## The problem (in my words)
 
-<!-- REWRITE IN YOUR OWN WORDS -->
 Patients get anxious waiting for reports and keep calling the help desk, but the desk can't answer them: nobody records where a sample is, so the delivery time it gives is a guess. Reports are slow partly because analysis takes time, and one sample often has several tests that finish at different times (some run only in fixed batches, some get repeated). I can't make tests run faster, but I can make the wait **visible and honest**, like tracking a parcel in a shopping app.
 
 **Primary user:** the patient, through a tracking link. The front desk opens the same page when someone calls instead of guessing.
@@ -47,6 +46,7 @@ flowchart LR
 - Test timings, batch times and step durations are made up (`src/lib/catalog.ts`); a real lab would supply them.
 - Labels are already printed; each station is a scanner where the work already happens, so no extra staff.
 - One order = one sample moving together through collection and reception.
+- The second location opening in three months is a collection centre in the same city that sends samples to the main lab.
 
 ## How to run
 
@@ -60,5 +60,7 @@ Locally: `npm install`, put `MONGODB_URI=<Atlas connection string>` in `.env.loc
 3. Rate limiting on the QR lookup, and tracking links that expire after release.
 4. Home-collection source at registration (longer transport time) and offline scan queueing.
 5. Editing or cancelling an order, and resending the link after correcting a wrong phone number.
+
+- **Second location:** not built, but the design leaves room for it: a site code in the sample ID with its own daily counter (e.g. `NORTH-261214-0003`), a per-site travel time in the estimate, and a site filter on the desk board.
 
 AI use and where it went wrong: see [AI_LOG.md](AI_LOG.md).
