@@ -1,10 +1,10 @@
 # SwaLab: parcel-style tracking for lab reports
 
-**Scenario B: Diagnostic lab.** Live demo:[swa-lab.vercel.app](https://swa-lab.vercel.app/) · All patients, phone numbers and test timings are **mocked**. No messages are actually sent.
+**Scenario B: Diagnostic lab.** Live demo: [swa-lab.vercel.app](https://swa-lab.vercel.app/) · All patients, phone numbers and test timings are **mocked**. No messages are actually sent.
 
 ## The problem 
 
-Patients get anxious waiting for reports and keep calling the help desk, but the desk can't answer them: nobody records where a sample is, so the delivery time it gives is a guess. Reports are slow partly because analysis takes time, and one sample often has several tests that finish at different times (some run only in fixed batches, some get repeated). I can't make tests run faster, but I can make the wait **visible and honest**, like tracking a parcel in a shopping app.
+Patients get anxious waiting for reports and keep calling the help desk, but the desk can't answer them: nobody records where a sample is, so the delivery time it gives is a guess. Reports are slow partly because analysis takes time, and one sample often has several tests that finish at different times because some run only in fixed batches, and some get repeated. I can't make tests run faster, but I can make the wait **visible and honest**, like tracking a parcel in a shopping app.
 
 **Primary user:** the patient, through a tracking link. The front desk opens the same page when someone calls instead of guessing.
 
@@ -50,7 +50,7 @@ flowchart LR
 
 ## How to run
 
-Live: _add Vercel link_. Try **Register → open the tracking link → Scan station**, scanning the sample ID at each station in order.
+Live: [swa-lab.vercel.app](https://swa-lab.vercel.app/). Try **Register → open the tracking link → Scan station**, scanning the sample ID at each station in order.
 Locally: `npm install`, put `MONGODB_URI=<Atlas connection string>` in `.env.local`, `npm run dev`. `npm test` runs 13 unit tests (estimate rules, patient privacy). Stack: Next.js 16, TypeScript, Tailwind, MongoDB Atlas free tier, Vercel.
 
 ## With five more hours
