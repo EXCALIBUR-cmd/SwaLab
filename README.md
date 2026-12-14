@@ -1,8 +1,8 @@
 # SwaLab: parcel-style tracking for lab reports
 
-**Scenario B: Diagnostic lab.** Live demo: _add Vercel link_ · All patients, phone numbers and test timings are **mocked**. No messages are actually sent.
+**Scenario B: Diagnostic lab.** Live demo:[swa-lab.vercel.app](https://swa-lab.vercel.app/) · All patients, phone numbers and test timings are **mocked**. No messages are actually sent.
 
-## The problem (in my words)
+## The problem 
 
 Patients get anxious waiting for reports and keep calling the help desk, but the desk can't answer them: nobody records where a sample is, so the delivery time it gives is a guess. Reports are slow partly because analysis takes time, and one sample often has several tests that finish at different times (some run only in fixed batches, some get repeated). I can't make tests run faster, but I can make the wait **visible and honest**, like tracking a parcel in a shopping app.
 
