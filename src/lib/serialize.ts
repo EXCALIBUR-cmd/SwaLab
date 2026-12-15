@@ -16,6 +16,7 @@ export function toState(o: OrderDoc): OrderState {
         container: s.container as SampleState["container"],
         status: s.status as SampleState["status"],
         ...(s.statusBeforeFlag ? { statusBeforeFlag: s.statusBeforeFlag as SampleState["status"] } : {}),
+        ...(s.identityPending ? { identityPending: true } : {}),
         ...(s.replaces ? { replaces: s.replaces } : {}),
         ...(s.replacedBy ? { replacedBy: s.replacedBy } : {}),
         ...(s.flag?.reason ? { flag: { reason: s.flag.reason, by: s.flag.by ?? "", at: iso(s.flag.at) ?? "" } } : {}),

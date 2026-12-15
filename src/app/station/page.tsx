@@ -60,10 +60,11 @@ function beep(kind: "ok" | "bad" | "queued") {
 
 function Feedback({ r }: { r: SendResult | null }) {
   if (!r) return null;
-  const tone = r.queued ? "bg-amber-100 text-amber-900" : r.ok ? "bg-emerald-100 text-emerald-900" : "bg-red-100 text-red-900";
+  const hold = r.ok && r.message.includes("ON HOLD");
+  const tone = r.queued || hold ? "bg-amber-100 text-amber-900" : r.ok ? "bg-emerald-100 text-emerald-900" : "bg-red-100 text-red-900";
   return (
     <p role="status" className={`mt-6 max-w-2xl rounded-xl p-5 text-lg font-medium sm:text-xl ${tone}`}>
-      {r.queued ? "Saved offline: " : r.ok ? "Done: " : "Refused: "}
+      {r.queued ? "Saved offline: " : hold ? "Received, on hold: " : r.ok ? "Done: " : "Refused: "}
       {r.message}
       {r.duplicate && " (already recorded earlier; nothing changed)"}
       {r.ok && r.toCollect && r.toCollect.length > 0 && (

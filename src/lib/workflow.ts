@@ -192,14 +192,17 @@ export function applyEvent(input: OrderState, ev: LabEvent, ctx: { now: Date; ph
       if (sample.status !== "registered") {
         // Offline collection synced after the lab already scanned the tube: the lab's scan filled in
         // "collected" as missed. Record the real collection (time, person, identity confirmed).
+        // Also how the lab confirms identity for a tube that arrived without a collection scan:
+        // a technician asks or phones the patient and scans the tube at Collection with the digits.
         const filled = tubeTests.flatMap((t) => t.history.filter((h) => h.stage === "collected" && h.note === "scan missed"));
-        if (filled.length === 0) return result(noop(`${sample.barcode} was already collected.`));
+        if (filled.length === 0 && !sample.identityPending) return result(noop(`${sample.barcode} was already collected.`));
         for (const h of filled) {
           h.at = at;
           h.by = by;
-          h.note = "synced late";
+          h.note = "identity confirmed later";
         }
-        return result({ ok: true, changed: true, message: `${sample.barcode} collection recorded (synced after the lab had already scanned it).` });
+        sample.identityPending = undefined;
+        return result({ ok: true, changed: true, message: `${sample.barcode}: patient identity confirmed. The tube can now be tested.` });
       }
       sample.status = "collected";
       for (const t of tubeTests) {
@@ -227,9 +230,24 @@ export function applyEvent(input: OrderState, ev: LabEvent, ctx: { now: Date; ph
 
     if (ev.type === "receive") {
       if (sample.status === "received") return result(noop(`${sample.barcode} was already received.`));
+      // Never scanned at collection: nobody checked whose sample this is. Accept the tube (it is
+      // physically here, and an offline collection scan may still be on its way) but hold it.
+      const unchecked = sample.status === "registered";
       sample.status = "received";
+      if (unchecked) sample.identityPending = true;
       for (const t of tubeTests) if (stageIndex(t.stage) < stageIndex("in_lab")) advance(t, "in_lab", at, by, missed, timeNote);
-      return result({ ok: true, changed: true, message: `${sample.barcode} received${missedText(missed)}.` });
+      return result({
+        ok: true,
+        changed: true,
+        message: unchecked
+          ? `${sample.barcode} received but ON HOLD: it was never scanned at collection, so the patient's identity is not confirmed. Before testing, scan it at Collection with the patient's last 4 phone digits (ask or call the patient).`
+          : `${sample.barcode} received${missedText(missed)}.`,
+      });
+    }
+
+    // Testing a tube whose owner was never confirmed risks a result on the wrong patient.
+    if (sample.status === "registered" || sample.identityPending) {
+      return result(refuse(`${sample.barcode} can't be tested yet: the patient's identity was never confirmed at collection. Scan it at Collection with the patient's last 4 phone digits first.`));
     }
 
     // load / result_out: only this section's tests on this tube

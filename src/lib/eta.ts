@@ -91,6 +91,7 @@ export function patientMessage(t: TestState, sample?: SampleState): string {
   const cat = getTest(t.code);
   if (waitingForNewSample(t)) return "We need a fresh sample for this test. The lab will contact you to collect it again.";
   if (sample?.status === "flagged") return "The lab is checking the condition of your sample. If a new one is needed, they will contact you.";
+  if (sample?.identityPending) return "Your sample is at the lab. Before testing, the lab will confirm it is yours; they may call you to check.";
   if (t.releasedVersion != null && t.stage !== "released")
     return "The lab has corrected this result. The updated report will be sent once it is checked and approved again.";
   if (t.repeat && stageIndex(t.stage) < stageIndex("verified")) return "We are running this test again to double-check the result. This is a routine quality step.";

@@ -72,7 +72,7 @@ export function Tracker() {
             <p className="mt-1 text-lg font-semibold">
               {waitingSample
                 ? "The lab will contact you to collect it again. We'll show a new time once it's taken."
-                : "The lab is checking the condition of a sample. We'll show a time again as soon as that's done."}
+                : "The lab is making a quick check on your sample before testing. We'll show a time again as soon as that's done."}
             </p>
           </>
         ) : (

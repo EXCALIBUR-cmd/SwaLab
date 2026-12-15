@@ -18,6 +18,7 @@ const SampleSchema = new Schema(
     container: { type: String, enum: ["EDTA", "Serum", "Urine"], required: true },
     status: { type: String, enum: ["registered", "collected", "received", "flagged", "rejected"], default: "registered" },
     statusBeforeFlag: String,
+    identityPending: { type: Boolean, default: undefined },
     replaces: String,
     replacedBy: String,
     flag: { type: by, default: undefined },

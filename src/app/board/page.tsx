@@ -48,11 +48,10 @@ const flagged = (o: StaffOrder) => o.samples.some((s) => s.status === "flagged")
 const isStuck = (o: StaffOrder) => !o.releasedAt && o.tests.some((t) => t.overdue > 0);
 const toAuthorise = (o: StaffOrder) => o.tests.some((t) => t.stage === "verified");
 const toRelease = (o: StaffOrder) => o.tests.some((t) => t.stage === "authorised");
-// The collection scan (with the identity check) was skipped: the tube was first seen at the lab.
-const identityUnchecked = (o: StaffOrder) =>
-  o.tests.some((t) => t.history.some((h) => h.stage === "collected" && h.note === "scan missed"));
+// The tube reached the lab without a collection scan: held until someone confirms whose it is.
+const identityUnchecked = (o: StaffOrder) => o.samples.some((s) => s.identityPending);
 const priority = (o: StaffOrder) =>
-  needsSample(o) ? 0 : flagged(o) ? 1 : isStuck(o) ? 2 : toRelease(o) ? 3 : toAuthorise(o) ? 4 : o.releasedAt ? 6 : 5;
+  needsSample(o) ? 0 : identityUnchecked(o) || flagged(o) ? 1 : isStuck(o) ? 2 : toRelease(o) ? 3 : toAuthorise(o) ? 4 : o.releasedAt ? 6 : 5;
 
 type AuditEvent = { type: string; barcode?: string; testCode?: string; reason?: string; actor?: { name: string }; deviceTime?: string; serverTime: string; outcome?: { ok: boolean; message: string } };
 
@@ -115,7 +114,9 @@ function OrderCard({ o, staff }: { o: BoardOrder; staff: Actor }) {
           <span className="font-mono font-semibold">{o.orderId}</span>
           <span className="ml-3 text-sm text-slate-500">{o.phoneMasked}</span>
           {o.refusedScans > 0 && <span className="ml-2 rounded bg-red-100 px-1.5 text-xs text-red-800">{o.refusedScans} refused action(s) today</span>}
-          {identityUnchecked(o) && <span className="ml-2 rounded bg-amber-100 px-1.5 text-xs text-amber-900">identity not confirmed at collection</span>}
+          {identityUnchecked(o) && (
+            <span className="ml-2 rounded bg-red-100 px-1.5 text-xs text-red-800">ON HOLD: confirm patient identity (scan at Collection with their last 4 digits)</span>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
           {o.releasedAt ? (
@@ -137,7 +138,7 @@ function OrderCard({ o, staff }: { o: BoardOrder; staff: Actor }) {
       <div className="mt-2 flex flex-wrap gap-2 text-xs">
         {o.samples.map((s) => (
           <span key={s.barcode} title={s.containerLabel} className={`rounded px-2 py-0.5 font-mono ${TUBE_COLOR[s.status]}`}>
-            {s.barcode.split("-").pop()} · {TUBE_STATUS[s.status]}
+            {s.barcode.split("-").pop()} · {s.identityPending ? "at the lab, on hold" : TUBE_STATUS[s.status]}
             {s.flag && ` (${s.flag.reason})`}
             {s.rejection && ` (${s.rejection.reason})`}
           </span>
@@ -218,6 +219,7 @@ function Board({ staff }: { staff: Actor }) {
         <span>Refreshes every 10 seconds.</span>
         {count(needsSample) > 0 && <strong className="text-red-700">{count(needsSample)} patient(s) to call for a new sample</strong>}
         {count(flagged) > 0 && <strong className="text-amber-700">{count(flagged)} flagged tube(s) to decide</strong>}
+        {count(identityUnchecked) > 0 && <strong className="text-red-700">{count(identityUnchecked)} tube(s) on hold: identity not confirmed</strong>}
         {count(isStuck) > 0 && <strong className="text-red-700">{count(isStuck)} order(s) stuck somewhere</strong>}
         {count(toAuthorise) > 0 && <strong className="text-fuchsia-800">{count(toAuthorise)} waiting for doctor approval</strong>}
         {count(toRelease) > 0 && <strong className="text-teal-800">{count(toRelease)} with results ready to send</strong>}

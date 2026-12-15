@@ -134,6 +134,23 @@ describe("D. medical safety", () => {
     expect(r.last.message).toContain("Identity check failed");
   });
 
+  test("14. a tube that reaches the lab without a collection scan is held until the patient's identity is confirmed", () => {
+    const tube = "LAB-261215-0001-EDTA";
+    const received = run(fresh(["CBC"]), ev({ type: "receive", barcode: tube, actor: tech }));
+    expect(received.last.ok).toBe(true);
+    expect(received.last.message).toContain("ON HOLD");
+    expect(received.order.samples[0].identityPending).toBe(true);
+    // cannot be tested, and wrong digits don't release the hold
+    expect(run(received.order, ev({ type: "load", barcode: tube, section: "Haematology", actor: tech })).last.ok).toBe(false);
+    const wrong = run(received.order, ev({ type: "collect", barcode: tube, last4: "0000", actor: tech }));
+    expect(wrong.last.ok).toBe(false);
+    expect(wrong.order.samples[0].identityPending).toBe(true);
+    // the technician asks the patient and confirms
+    const confirmed = run(received.order, ev({ type: "collect", barcode: tube, last4: "3210", actor: tech }));
+    expect(confirmed.order.samples[0].identityPending).toBeUndefined();
+    expect(run(confirmed.order, ev({ type: "load", barcode: tube, section: "Haematology", actor: tech })).last.ok).toBe(true);
+  });
+
   test("15. only the right role can act: the desk cannot approve, a technician cannot send", () => {
     const o = toVerified(fresh(["CBC"]));
     expect(run(o, ev({ type: "authorise", testCode: "CBC", actor: desk })).last.ok).toBe(false);

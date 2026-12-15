@@ -6,7 +6,10 @@ import { STAGES, STAGE_LABEL, stageIndex, type OrderDTO, type OrderState, type S
 // it depends on the patient or on a decision, so we don't invent one.
 export function reportEta(o: OrderState, now: Date): Date | null {
   if (o.releasedAt) return new Date(o.releasedAt);
-  const blocked = o.tests.some((t) => waitingForNewSample(t) || o.samples.find((s) => s.barcode === t.barcode)?.status === "flagged");
+  const blocked = o.tests.some((t) => {
+    const tube = o.samples.find((s) => s.barcode === t.barcode);
+    return waitingForNewSample(t) || tube?.status === "flagged" || !!tube?.identityPending;
+  });
   return blocked ? null : reportReadyAt(o.tests, now, null);
 }
 
@@ -66,7 +69,7 @@ export function patientView(o: OrderDTO, now = new Date()) {
     releasedCount: o.tests.filter((t) => t.stage === "released").length,
     tests: o.tests.map((t) => {
       const tube = o.samples.find((s) => s.barcode === t.barcode);
-      const blocked = waitingForNewSample(t) || tube?.status === "flagged";
+      const blocked = waitingForNewSample(t) || tube?.status === "flagged" || !!tube?.identityPending;
       return {
         name: getTest(t.code).patientName,
         stage: t.stage,

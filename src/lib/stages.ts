@@ -45,6 +45,7 @@ export type SampleState = {
   container: Container;
   status: SampleStatus;
   statusBeforeFlag?: SampleStatus;
+  identityPending?: boolean; // reached the lab without a collection scan: whose sample it is was never checked
   replaces?: string;
   replacedBy?: string;
   flag?: { reason: string; by: string; at: string };
