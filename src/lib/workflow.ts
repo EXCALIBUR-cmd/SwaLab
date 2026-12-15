@@ -1,4 +1,4 @@
-import { CATALOG, CONTAINER_CODE, getTest, LAB_POLICY, SECTIONS, type Section } from "./catalog";
+import { CATALOG, CONTAINER_CODE, CONTAINER_LABEL, getTest, LAB_POLICY, SECTIONS, type Section } from "./catalog";
 import { STAGES, STAGE_LABEL, scanPointFor, stageIndex, type Actor, type OrderState, type Role, type SampleState, type Stage, type TestState } from "./stages";
 
 // Every change to an order goes through applyEvent(): one place that checks who may do
@@ -32,7 +32,9 @@ export type LabEvent = {
   actor: Actor;
 };
 
-export type Outcome = { ok: boolean; changed: boolean; message: string };
+// `toCollect`: after a collection scan, the order's other tubes still waiting to be collected,
+// so the agent doesn't leave with the blood tube and forget the urine pot.
+export type Outcome = { ok: boolean; changed: boolean; message: string; toCollect?: string[] };
 
 // Who may do what. Checked on the server for every event, whatever the screen shows.
 export const PERMISSIONS: Record<EventType, Role[]> = {
@@ -204,7 +206,18 @@ export function applyEvent(input: OrderState, ev: LabEvent, ctx: { now: Date; ph
         if (stageIndex(t.stage) < stageIndex("collected")) advance(t, "collected", at, by, missed, timeNote);
         t.recollect = false;
       }
-      return result({ ok: true, changed: true, message: `${sample.barcode} collected (${tubeTests.map((t) => getTest(t.code).name).join(", ")}).` });
+      const toCollect = order.samples.filter((s) => s.status === "registered").map((s) => s.barcode);
+      const left = order.samples
+        .filter((s) => s.status === "registered")
+        .map((s) => `${s.barcode} (${CONTAINER_LABEL[s.container]})`);
+      return result({
+        ok: true,
+        changed: true,
+        toCollect,
+        message:
+          `${sample.barcode} collected (${tubeTests.map((t) => getTest(t.code).name).join(", ")}).` +
+          (left.length ? ` Still to collect from this patient: ${left.join(", ")}.` : " All tubes for this order are collected."),
+      });
     }
 
     // A replacement tube must go through collection (with the identity check) before anything else.

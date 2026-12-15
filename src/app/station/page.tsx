@@ -66,6 +66,9 @@ function Feedback({ r }: { r: SendResult | null }) {
       {r.queued ? "Saved offline: " : r.ok ? "Done: " : "Refused: "}
       {r.message}
       {r.duplicate && " (already recorded earlier; nothing changed)"}
+      {r.ok && r.toCollect && r.toCollect.length > 0 && (
+        <span className="mt-2 block text-base font-normal">The patient&apos;s digits are kept: scan their next tube.</span>
+      )}
     </p>
   );
 }
@@ -107,7 +110,9 @@ function StationScreen({ role }: { role: Role }) {
     beep(r.queued ? "queued" : r.ok ? "ok" : "bad");
     setResult(r);
     setCode("");
-    if (type === "collect") setLast4("");
+    // Same patient, more tubes to collect: keep their digits so the agent just scans the next tube.
+    // If the next tube belongs to someone else, the digits won't match and the scan is refused.
+    if (type === "collect" && !(r.ok && r.toCollect && r.toCollect.length > 0)) setLast4("");
   }
 
   function onScan(e: React.FormEvent) {

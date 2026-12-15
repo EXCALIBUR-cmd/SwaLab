@@ -29,6 +29,14 @@ const TUBE_COLOR: Record<string, string> = {
   rejected: "bg-red-100 text-red-800 line-through",
 };
 
+const TUBE_STATUS: Record<string, string> = {
+  registered: "not collected yet",
+  collected: "collected",
+  received: "at the lab",
+  flagged: "flagged",
+  rejected: "rejected",
+};
+
 function hm(min: number) {
   const h = Math.floor(min / 60);
   return h ? `${h}h ${min % 60}m` : `${min}m`;
@@ -129,7 +137,7 @@ function OrderCard({ o, staff }: { o: BoardOrder; staff: Actor }) {
       <div className="mt-2 flex flex-wrap gap-2 text-xs">
         {o.samples.map((s) => (
           <span key={s.barcode} title={s.containerLabel} className={`rounded px-2 py-0.5 font-mono ${TUBE_COLOR[s.status]}`}>
-            {s.barcode.split("-").pop()} · {s.status}
+            {s.barcode.split("-").pop()} · {TUBE_STATUS[s.status]}
             {s.flag && ` (${s.flag.reason})`}
             {s.rejection && ` (${s.rejection.reason})`}
           </span>

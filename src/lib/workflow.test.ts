@@ -58,6 +58,16 @@ describe("A. samples and tests", () => {
     expect(test_(order, "URINE_CS").stage).toBe("registered"); // the urine container hasn't arrived
   });
 
+  test("2. collecting one tube says which tubes are still to collect from the same patient", () => {
+    const o = fresh(["CBC", "URINE_CS"]);
+    const first = run(o, ev({ type: "collect", barcode: "LAB-261215-0001-EDTA", last4: "3210", actor: agent }));
+    expect(first.last.toCollect).toEqual(["LAB-261215-0001-URN"]);
+    expect(first.last.message).toContain("Still to collect");
+    const second = run(first.order, ev({ type: "collect", barcode: "LAB-261215-0001-URN", last4: "3210", actor: agent }));
+    expect(second.last.toCollect).toEqual([]);
+    expect(test_(second.order, "URINE_CS").stage).toBe("collected");
+  });
+
   test("3. a rejected tube gets a NEW barcode; checked tests keep their results; the old label is refused", () => {
     let o = fresh(["CBC", "HBA1C"]); // both on the EDTA tube A
     o = toVerified(o, "CBC");

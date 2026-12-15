@@ -53,7 +53,7 @@ export type EventBody = {
   last4?: string;
   reason?: string;
 };
-export type SendResult = { ok: boolean; queued?: boolean; message: string; duplicate?: boolean };
+export type SendResult = { ok: boolean; queued?: boolean; message: string; duplicate?: boolean; toCollect?: string[] };
 
 const QUEUE = "swalab-queue";
 const EMPTY: EventBody[] = [];
@@ -100,7 +100,7 @@ async function deliver(ev: EventBody): Promise<SendResult | "unreachable"> {
   }
   if (res.status >= 500 || res.status === 401) return "unreachable"; // server down, or signed out: retry later
   const d = await readJson(res);
-  return { ok: d.ok, message: d.message, duplicate: !!d.duplicate };
+  return { ok: d.ok, message: d.message, duplicate: !!d.duplicate, ...(Array.isArray(d.toCollect) ? { toCollect: d.toCollect as string[] } : {}) };
 }
 
 let flushing = false;
