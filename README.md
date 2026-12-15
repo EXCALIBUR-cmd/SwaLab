@@ -34,7 +34,7 @@ flowchart LR
 
 **Security and privacy:** staff sign in with ID + PIN, and the server checks the role on every action. Shared lab PCs sign out after 15 idle minutes. The owner can switch an account off and it stops working immediately. The patient page shows progress only: no results, phone numbers, barcodes or staff names. The QR lookup and staff sign-in allow 5 wrong tries per 15 minutes. A corrected phone number revokes the old link; links expire 30 days after release.
 
-**Failure points:** [SYSTEM_DESIGN.md](SYSTEM_DESIGN.md) goes through 27 of them (duplicates, out-of-order and offline events, two people at once, wrong patient, unauthorised release, corrected results, staff leaving, second location and more), and says for each whether it is built, partly built or planned.
+**Failure points:** [SYSTEM_DESIGN.md](SYSTEM_DESIGN.md) goes through 43 of them (duplicates, out-of-order and offline events, two people at once, wrong patient, unauthorised release, corrected results, staff leaving, second location and more), and says for each whether it is built, partly built or planned.
 
 ## What I chose not to solve, and why
 
@@ -67,6 +67,6 @@ Happy path: **D1** registers an order → open the tracking link → **C1** or *
 
 Try the failure cases: scan a tube twice; scan at "results out" before reception; enter wrong last 4 digits at collection; as **C1**, flag a tube and try to declare it unusable; as **D1**, try to approve; send a result, then correct it as **T1**; turn Wi-Fi off on the scan station, scan, turn it back on; correct the phone number and open the old link; enter wrong digits 6 times on the QR lookup page; as **O1**, switch off T1 while T1 is signed in elsewhere; scan a tube at Lab reception without collecting it first (it is held), then confirm it at Collection; as **T1**, report the Haematology analyser down on Lab status and watch the patient's window move once; as **T1**, mark a result critical, then try to send it as **D1** (refused until the call is logged); try to approve as **R1** with a wrong PIN.
 
-Locally: `npm install`, put `MONGODB_URI=<Atlas connection string>` in `.env.local` (optionally `SESSION_SECRET=<any long random text>`), `npm run dev`. `npm test` runs 43 unit tests. Stack: Next.js 16, TypeScript, Tailwind, MongoDB Atlas free tier, Vercel.
+Locally: `npm install`, put `MONGODB_URI=<Atlas connection string>` in `.env.local` (optionally `SESSION_SECRET=<any long random text>`), `npm run dev`. `npm test` runs 45 unit tests. Stack: Next.js 16, TypeScript, Tailwind, MongoDB Atlas free tier, Vercel.
 
 AI use and where it went wrong: see [AI_LOG.md](AI_LOG.md).

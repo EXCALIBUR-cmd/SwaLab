@@ -53,6 +53,7 @@ export type EventBody = {
   section?: string;
   last4?: string;
   reason?: string;
+  basedOnVersion?: number; // per-test decisions: the result version shown on screen
 };
 export type SendResult = { ok: boolean; queued?: boolean; message: string; duplicate?: boolean; toCollect?: string[] };
 

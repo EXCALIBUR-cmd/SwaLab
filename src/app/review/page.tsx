@@ -168,7 +168,8 @@ function Review({ staff }: { staff: Actor }) {
   }, [params]);
 
   async function send(type: string, t: Test, reason?: string): Promise<Reply> {
-    const ev = newEvent(staff.staffId, { type, orderId: order!.orderId, testCode: t.code, ...(reason ? { reason } : {}) });
+    // Every decision says which result version was on screen, so it can't land on a newer one.
+    const ev = newEvent(staff.staffId, { type, orderId: order!.orderId, testCode: t.code, basedOnVersion: t.resultVersion, ...(reason ? { reason } : {}) });
     const d = await postJson("/api/events", PIN_ACTIONS.has(type) ? { ...ev, pin } : ev);
     return { ok: d.ok, message: d.message };
   }

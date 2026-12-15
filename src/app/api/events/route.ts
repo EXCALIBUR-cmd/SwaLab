@@ -46,6 +46,7 @@ export const POST = route(async function handle(req: Request) {
     section,
     last4: body?.last4 ? String(body.last4).replace(/\D/g, "").slice(-4) : undefined,
     reason: body?.reason ? String(body.reason).slice(0, 200) : undefined,
+    basedOnVersion: Number.isInteger(body?.basedOnVersion) ? Number(body.basedOnVersion) : undefined,
     deviceTime: String(body?.deviceTime ?? ""),
     actor,
   };

@@ -182,6 +182,24 @@ describe("D. medical safety", () => {
     expect(run(v, ev({ type: "critical", testCode: "CBC", reason: "platelets 8", actor: tech })).last.ok).toBe(true);
   });
 
+  test("43. a decision made on an older version of the result is refused, not applied to the new one", () => {
+    // Technician corrects v1 -> v2 and verifies v2 while the doctor still has v1 on screen.
+    const v1 = toVerified(fresh(["CBC"]));
+    const corrected = run(v1, ev({ type: "amend", testCode: "CBC", reason: "wrong dilution", actor: tech }), ev({ type: "verify", testCode: "CBC", actor: tech })).order;
+    expect(corrected.tests[0].resultVersion).toBe(2);
+    const stale = run(corrected, ev({ type: "authorise", testCode: "CBC", basedOnVersion: 1, actor: doctor }));
+    expect(stale.last.ok).toBe(false);
+    expect(stale.order.tests[0].stage).toBe("verified"); // nothing changed
+    expect(run(corrected, ev({ type: "authorise", testCode: "CBC", basedOnVersion: 2, actor: doctor })).last.ok).toBe(true);
+  });
+
+  test("43. a repeat requested on a result that has since been re-run is refused", () => {
+    const out = toVerified(fresh(["CBC"])); // v1 verified
+    const repeated = run(out, ev({ type: "amend", testCode: "CBC", reason: "re-run", actor: tech })).order; // now v2, waiting for check
+    expect(run(repeated, ev({ type: "repeat", testCode: "CBC", basedOnVersion: 1, actor: tech })).last.ok).toBe(false);
+    expect(run(repeated, ev({ type: "repeat", testCode: "CBC", basedOnVersion: 2, actor: tech })).last.ok).toBe(true);
+  });
+
   test("16. correcting an approved result voids the approval: it must be checked and approved again", () => {
     let o = toVerified(fresh(["CBC"]));
     o = run(o, ev({ type: "authorise", testCode: "CBC", actor: doctor }), ev({ type: "release", testCode: "CBC", actor: desk })).order;

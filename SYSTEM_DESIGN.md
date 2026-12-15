@@ -1,6 +1,6 @@
 # SwaLab: system design and failure points
 
-Version 2 (16 Dec 2026). After the first review I went back over the design looking for places where it breaks: things done twice, done out of order, done by the wrong person, done offline, or done on the wrong tube. This document lists 42 of them: 27 in how the lab works, and 15 in how the system behaves when it runs for real (load, time, attacks, infrastructure, law), what the system does in each case, and whether that is **built**, **partly built** or **planned**.
+Version 2 (16 Dec 2026). After the first review I went back over the design looking for places where it breaks: things done twice, done out of order, done by the wrong person, done offline, or done on the wrong tube. This document lists 43 of them: 28 in how the lab works, and 15 in how the system behaves when it runs for real (load, time, attacks, infrastructure, law), what the system does in each case, and whether that is **built**, **partly built** or **planned**.
 
 ## What changed from version 1
 
@@ -60,7 +60,7 @@ stateDiagram-v2
 
 Tubes have their own state: `registered → collected → received`, or `flagged` (waiting for a decision) or `rejected` (replaced by a new tube).
 
-## The 42 failure points
+## The 43 failure points
 
 Status: **Built** = in the code and tested; **Partly** = the main case is handled, a gap is noted; **Planned** = designed here, not built.
 
@@ -101,6 +101,7 @@ Status: **Built** = in the code and tested; **Partly** = the main case is handle
 | 16 | A result is corrected after it was verified, approved or even sent | Correcting needs a reason and creates a new result version. Earlier verification and approval stop counting; it must be checked and approved again. If it was already sent, the order is no longer "complete", the patient page says a corrected result is coming, and the history shows what changed and why | Built (test 16) |
 | 17 | Someone presses Send twice | Sending the same version again does nothing ("already sent") | Built (test 17) |
 | 26 | A result is dangerously abnormal ("critical", e.g. potassium 7.1) and waiting in the normal queue could harm the patient | A technician or doctor marks it critical with the value. It jumps to the top of the board and the review screen in red. The report **can't be sent** until someone logs who was phoned (e.g. "Dr. Mehta, referring doctor; read back"), by whom and when. The patient page never shows it | Built (tests 26, 26) |
+| 43 | Two people act on the same result with different views of it: the doctor approves v1 on screen while the technician has corrected it to v2; or a repeat is requested on a result that has since been re-run | Every decision on a result carries the version that was on screen. If the result has changed since, the decision is refused ("you saw v1, it is now v2"), nothing changes, and the refusal is logged. Event ids stop **duplicate** processing; transactions stop **lost updates**; this stops **conflicting decisions** | Built (tests 43, 43) |
 
 ### E. Access and privacy
 
@@ -146,8 +147,8 @@ These came from reviewing the system the way it would actually be operated: many
 
 ## How I checked it
 
-- **43 unit tests** (`npm test`): 22 on the workflow rules above, 17 on estimates (including queues, analysers down, cancelled runs, doctor hours and closed days), 3 on PIN sign-off and idle sign-out, 1 on patient privacy (the patient page never contains the phone number, tracking token, tube barcodes, staff names or internal notes).
-- **Mutation checks:** I removed each rule one at a time: the role check, the identity check, the "approved version" check, the identity hold, the analyser-down wait, cancelled runs, queue length, closed days, doctor hours, the critical-result gate and the PIN list. Each removal turned at least one test red, and putting it back turned everything green.
+- **45 unit tests** (`npm test`): 24 on the workflow rules above, 17 on estimates (including queues, analysers down, cancelled runs, doctor hours and closed days), 3 on PIN sign-off and idle sign-out, 1 on patient privacy (the patient page never contains the phone number, tracking token, tube barcodes, staff names or internal notes).
+- **Mutation checks:** I removed each rule one at a time: the role check, the identity check, the "approved version" check, the identity hold, the analyser-down wait, cancelled runs, queue length, closed days, doctor hours, the critical-result gate, the PIN list and the version check on decisions. Each removal turned at least one test red, and putting it back turned everything green.
 - **By hand against MongoDB Atlas:** two scans on the same order fired at the same instant from the browser console (both kept), and one scan fired 5 times at once (applied once, 4 answered as repeats). Rate limits and revoked links are covered by the manual checks in the README ("Try the failure cases"). Automated API tests against a throwaway database are the next step.
 
 ## What I would build next, in order

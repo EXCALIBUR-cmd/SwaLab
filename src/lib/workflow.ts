@@ -30,6 +30,10 @@ export type LabEvent = {
   section?: Section; // load / result_out
   last4?: string; // collect: last 4 digits of the phone, said by the patient
   reason?: string; // flag / reject / amend / send_back
+  // Per-test decisions: the result version the person was looking at when they decided. If the
+  // result has changed since (re-run, corrected), the decision is refused rather than applied to
+  // a result they never saw. Event ids stop DUPLICATES; this stops CONFLICTING decisions.
+  basedOnVersion?: number;
   deviceTime: string; // when it happened on the device (may be hours before it reaches us)
   actor: Actor;
 };
@@ -279,6 +283,11 @@ export function applyEvent(input: OrderState, ev: LabEvent, ctx: { now: Date; ph
   const name = getTest(t.code).name;
   const tube = order.samples.find((s) => s.barcode === t.barcode);
   if (tube?.status === "flagged") return result(refuse(`${name}: tube ${tube.barcode} is flagged (${tube.flag?.reason}). Resolve the flag first.`));
+  if (ev.basedOnVersion !== undefined && ev.basedOnVersion !== t.resultVersion) {
+    return result(
+      refuse(`${name}: the result changed while you were looking at it (you saw v${ev.basedOnVersion}, it is now v${t.resultVersion}). Nothing was changed; reload and check the current result.`)
+    );
+  }
 
   switch (ev.type) {
     case "verify":
