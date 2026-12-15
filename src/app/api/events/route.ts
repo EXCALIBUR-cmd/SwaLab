@@ -21,6 +21,13 @@ export const POST = route(async function handle(req: Request) {
   if (actor instanceof Response) return actor;
 
   const body = await req.json().catch(() => null);
+  // An offline scan recorded by one person must not be sent under someone else's sign-in.
+  if (body?.staffId && body.staffId !== actor.staffId) {
+    return Response.json(
+      { ok: false, wrongUser: true, message: `This scan was recorded by ${body.staffId}. It will be sent when they sign in on this device.` },
+      { status: 409 }
+    );
+  }
   const eventId = String(body?.eventId ?? "");
   const type = body?.type as EventType;
   if (!/^[A-Za-z0-9-]{8,64}$/.test(eventId)) return Response.json({ ok: false, message: "Missing event id." }, { status: 400 });

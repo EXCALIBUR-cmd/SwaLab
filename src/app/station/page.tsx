@@ -74,7 +74,7 @@ function Feedback({ r }: { r: SendResult | null }) {
   );
 }
 
-function StationScreen({ role }: { role: Role }) {
+function StationScreen({ role, staffId }: { role: Role; staffId: string }) {
   const saved = useSyncExternalStore(subscribe, readStation, () => "");
   const allowed = STATIONS.filter((s) => s.roles.includes(role));
   const station = allowed.some((s) => s.value === saved) ? saved : "";
@@ -101,7 +101,7 @@ function StationScreen({ role }: { role: Role }) {
     const barcode = code.trim().toUpperCase();
     if (!barcode) return;
     const [section, step] = station.split(":");
-    const ev = newEvent({
+    const ev = newEvent(staffId, {
       type,
       barcode,
       ...(step ? { section } : {}),
@@ -211,5 +211,5 @@ function StationScreen({ role }: { role: Role }) {
 }
 
 export default function StationPage() {
-  return <Shell title="Scan station" roles={["collector", "desk", "technician", "doctor"]}>{(staff) => <StationScreen role={staff.role} />}</Shell>;
+  return <Shell title="Scan station" roles={["collector", "desk", "technician", "doctor"]}>{(staff) => <StationScreen role={staff.role} staffId={staff.staffId} />}</Shell>;
 }

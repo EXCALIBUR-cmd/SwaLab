@@ -44,6 +44,7 @@ export function useStaff() {
 // ---------------------------------------------------------------------------------------------
 export type EventBody = {
   eventId: string;
+  staffId: string; // who did it: a queued scan is only ever sent under that person's sign-in
   type: string;
   deviceTime: string;
   barcode?: string;
@@ -86,8 +87,8 @@ export function useQueue() {
   return useSyncExternalStore(subscribe, readQueue, () => EMPTY);
 }
 
-export function newEvent(e: Omit<EventBody, "eventId" | "deviceTime">): EventBody {
-  return { ...e, eventId: crypto.randomUUID(), deviceTime: new Date().toISOString() };
+export function newEvent(staffId: string, e: Omit<EventBody, "eventId" | "deviceTime" | "staffId">): EventBody {
+  return { ...e, staffId, eventId: crypto.randomUUID(), deviceTime: new Date().toISOString() };
 }
 
 // "unreachable" = keep it for later; anything else is a real answer from the server.
@@ -100,17 +101,22 @@ async function deliver(ev: EventBody): Promise<SendResult | "unreachable"> {
   }
   if (res.status >= 500 || res.status === 401) return "unreachable"; // server down, or signed out: retry later
   const d = await readJson(res);
+  if (res.status === 409 && d.wrongUser) return "unreachable"; // someone else is signed in: wait for its owner
   return { ok: d.ok, message: d.message, duplicate: !!d.duplicate, ...(Array.isArray(d.toCollect) ? { toCollect: d.toCollect as string[] } : {}) };
 }
 
 let flushing = false;
-/** Sends queued events in order. Returns the answers for the ones that went through. */
-export async function flushQueue(): Promise<{ ev: EventBody; result: SendResult }[]> {
+/**
+ * Sends this person's queued events, oldest first. Events recorded by someone else on this device
+ * stay queued until that person signs in: sending them under another sign-in would put the wrong
+ * name in the audit trail.
+ */
+export async function flushQueue(staffId: string): Promise<{ ev: EventBody; result: SendResult }[]> {
   if (flushing) return [];
   flushing = true;
   const done: { ev: EventBody; result: SendResult }[] = [];
   try {
-    for (const ev of readQueue()) {
+    for (const ev of readQueue().filter((e) => !e.staffId || e.staffId === staffId)) { // (no staffId: saved by an older version)
       const r = await deliver(ev);
       if (r === "unreachable") break; // keep order: stop at the first one that can't go
       done.push({ ev, result: r });
@@ -123,9 +129,10 @@ export async function flushQueue(): Promise<{ ev: EventBody; result: SendResult 
 }
 
 export async function sendEvent(ev: EventBody): Promise<SendResult> {
-  // Anything already waiting goes first, so the lab sees events in the order they happened.
-  if (readQueue().length > 0) await flushQueue();
-  if (readQueue().length === 0) {
+  // This person's earlier scans go first, so the lab sees events in the order they happened.
+  const mine = () => readQueue().filter((e) => e.staffId === ev.staffId);
+  if (mine().length > 0) await flushQueue(ev.staffId);
+  if (mine().length === 0) {
     const r = await deliver(ev);
     if (r !== "unreachable") return r;
   }

@@ -127,7 +127,7 @@ function Review({ staff }: { staff: Actor }) {
 
   async function act(type: string, t: Test, reason?: string) {
     if (!order) return;
-    const r = await sendEvent(newEvent({ type, orderId: order.orderId, testCode: t.code, ...(reason ? { reason } : {}) }));
+    const r = await sendEvent(newEvent(staff.staffId, { type, orderId: order.orderId, testCode: t.code, ...(reason ? { reason } : {}) }));
     setResult(r);
     await load(order.orderId);
   }
@@ -135,7 +135,7 @@ function Review({ staff }: { staff: Actor }) {
   async function releaseAll() {
     if (!order) return;
     for (const t of order.tests.filter((x) => x.stage === "authorised")) {
-      await sendEvent(newEvent({ type: "release", orderId: order.orderId, testCode: t.code }));
+      await sendEvent(newEvent(staff.staffId, { type: "release", orderId: order.orderId, testCode: t.code }));
     }
     setResult({ ok: true, message: "All approved results sent." });
     await load(order.orderId);

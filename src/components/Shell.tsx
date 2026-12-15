@@ -87,7 +87,7 @@ export function Shell({ title, roles, children }: { title: string; roles?: Role[
   // Try to send anything waiting in this device's queue when the connection returns, and every 20 s.
   useEffect(() => {
     if (!staff) return;
-    const go = () => void flushQueue();
+    const go = () => void flushQueue(staff.staffId);
     go();
     window.addEventListener("online", go);
     const t = setInterval(go, 20_000);
@@ -125,11 +125,25 @@ export function Shell({ title, roles, children }: { title: string; roles?: Role[
       </header>
 
       {queue.length > 0 && (
-        <p className="no-print mb-4 rounded-lg bg-amber-100 p-3 text-sm text-amber-900">
-          {queue.length} scan{queue.length === 1 ? "" : "s"} saved on this device, waiting for a connection. They will be sent automatically.{" "}
-          {staff && <button onClick={() => void flushQueue()} className="font-medium underline">Send now</button>}
-          {staff === null && " Sign in to send them."}
-        </p>
+        <div className="no-print mb-4 space-y-1 rounded-lg bg-amber-100 p-3 text-sm text-amber-900">
+          {[...new Set(queue.map((e) => e.staffId || ""))].map((id) => {
+            const n = queue.filter((e) => (e.staffId || "") === id).length;
+            const own = staff && (!id || staff.staffId === id);
+            return (
+              <p key={id}>
+                {n} scan{n === 1 ? "" : "s"} by {own ? "you" : id} saved on this device, not sent yet.{" "}
+                {own ? (
+                  <>
+                    They will be sent automatically when the connection is back.{" "}
+                    <button onClick={() => void flushQueue(staff.staffId)} className="font-medium underline">Send now</button>
+                  </>
+                ) : (
+                  `They will be sent when ${id} signs in on this device.`
+                )}
+              </p>
+            );
+          })}
+        </div>
       )}
 
       {staff === undefined && <p className="text-slate-500">Loading…</p>}
