@@ -38,6 +38,10 @@ const TestSchema = new Schema(
     verifiedVersion: { type: Number, default: null },
     authorisedVersion: { type: Number, default: null },
     releasedVersion: { type: Number, default: null },
+    critical: {
+      type: { version: Number, reason: String, by: String, at: Date, calledAt: Date, calledBy: String, calledWho: String },
+      default: undefined,
+    },
     history: { type: [HistorySchema], default: [] },
   },
   { _id: false }

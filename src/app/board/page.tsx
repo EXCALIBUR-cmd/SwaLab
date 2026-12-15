@@ -51,8 +51,10 @@ const toAuthorise = (o: StaffOrder) => o.tests.some((t) => t.stage === "verified
 const toRelease = (o: StaffOrder) => o.tests.some((t) => t.stage === "authorised");
 // The tube reached the lab without a collection scan: held until someone confirms whose it is.
 const identityUnchecked = (o: StaffOrder) => o.samples.some((s) => s.identityPending);
+// A dangerously abnormal result nobody has phoned through yet: the most urgent thing on the board.
+const criticalUncalled = (o: StaffOrder) => o.tests.some((t) => t.critical && !t.critical.calledAt);
 const priority = (o: StaffOrder) =>
-  needsSample(o) ? 0 : identityUnchecked(o) || flagged(o) ? 1 : isStuck(o) ? 2 : toRelease(o) ? 3 : toAuthorise(o) ? 4 : o.releasedAt ? 6 : 5;
+  criticalUncalled(o) ? -1 : needsSample(o) ? 0 : identityUnchecked(o) || flagged(o) ? 1 : isStuck(o) ? 2 : toRelease(o) ? 3 : toAuthorise(o) ? 4 : o.releasedAt ? 6 : 5;
 
 type AuditEvent = { type: string; barcode?: string; testCode?: string; reason?: string; actor?: { name: string }; deviceTime?: string; serverTime: string; outcome?: { ok: boolean; message: string } };
 
@@ -109,7 +111,7 @@ function OrderCard({ o, staff }: { o: BoardOrder; staff: Actor }) {
   const [note, setNote] = useState("");
   const canPhone = staff.role === "desk" || staff.role === "owner";
   return (
-    <article className={`rounded-xl border p-4 ${needsSample(o) ? "border-red-400 bg-red-50" : flagged(o) ? "border-amber-400 bg-amber-50" : "bg-white"}`}>
+    <article className={`rounded-xl border p-4 ${criticalUncalled(o) ? "border-red-600 bg-red-50 ring-2 ring-red-300" : needsSample(o) ? "border-red-400 bg-red-50" : flagged(o) ? "border-amber-400 bg-amber-50" : "bg-white"}`}>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div>
           <span className="font-mono font-semibold">{o.orderId}</span>
@@ -152,6 +154,11 @@ function OrderCard({ o, staff }: { o: BoardOrder; staff: Actor }) {
             <span>
               {t.name}
               {t.resultVersion > 1 && <span className="ml-2 text-xs text-violet-700">v{t.resultVersion}</span>}
+              {t.critical && (
+                <span className={`ml-2 rounded px-1.5 text-xs ${t.critical.calledAt ? "bg-slate-100 text-slate-700" : "bg-red-600 text-white"}`}>
+                  {t.critical.calledAt ? "critical: phoned" : "CRITICAL: phone now"}
+                </span>
+              )}
               {t.repeat && t.stage !== "released" && <span className="ml-2 text-xs text-amber-700">repeat</span>}
               {t.recollect && t.stage === "registered" && <span className="ml-2 text-xs text-red-700">new sample needed</span>}
               {t.history.some((h) => h.note === "scan missed") && (
@@ -170,7 +177,7 @@ function OrderCard({ o, staff }: { o: BoardOrder; staff: Actor }) {
       </ul>
 
       <div className="mt-3 flex flex-wrap gap-3 text-sm">
-        {(toAuthorise(o) || toRelease(o) || o.tests.some((t) => t.stage === "result_ready")) && (
+        {(criticalUncalled(o) || toAuthorise(o) || toRelease(o) || o.tests.some((t) => t.stage === "result_ready")) && (
           <Link href={`/review?order=${o.orderId}`} className="text-teal-700 underline">Review &amp; release</Link>
         )}
         {staff.role !== "collector" && (
@@ -235,6 +242,7 @@ function Board({ staff }: { staff: Actor }) {
       <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search order, tube barcode or last 4 phone digits" className="mb-3 w-full max-w-md rounded-lg border bg-white px-3 py-2" />
       <p className="mb-4 flex flex-wrap gap-x-3 text-sm text-slate-600">
         <span>Refreshes every 10 seconds.</span>
+        {count(criticalUncalled) > 0 && <strong className="rounded bg-red-600 px-2 text-white">{count(criticalUncalled)} CRITICAL result(s) to phone through</strong>}
         {count(needsSample) > 0 && <strong className="text-red-700">{count(needsSample)} patient(s) to call for a new sample</strong>}
         {count(flagged) > 0 && <strong className="text-amber-700">{count(flagged)} flagged tube(s) to decide</strong>}
         {count(identityUnchecked) > 0 && <strong className="text-red-700">{count(identityUnchecked)} tube(s) on hold: identity not confirmed</strong>}

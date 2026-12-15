@@ -34,6 +34,17 @@ export function toState(o: OrderDoc): OrderState {
         verifiedVersion: t.verifiedVersion ?? null,
         authorisedVersion: t.authorisedVersion ?? null,
         releasedVersion: t.releasedVersion ?? null,
+        ...(t.critical?.reason
+          ? {
+              critical: {
+                version: t.critical.version ?? t.resultVersion ?? 0,
+                reason: t.critical.reason,
+                by: t.critical.by ?? "",
+                at: iso(t.critical.at) ?? "",
+                ...(t.critical.calledAt ? { calledAt: iso(t.critical.calledAt), calledBy: t.critical.calledBy ?? "", calledWho: t.critical.calledWho ?? "" } : {}),
+              },
+            }
+          : {}),
         history: (t.history ?? []).map((h) => ({
           stage: h.stage as TestState["stage"],
           at: new Date(h.at).toISOString(),

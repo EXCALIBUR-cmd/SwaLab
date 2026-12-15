@@ -16,6 +16,8 @@ export type EventType =
   | "authorise" // doctor: approve this result version
   | "release" // send an authorised result to the patient
   | "amend" // correct a result after checking: new version, approvals void
+  | "critical" // technician/doctor: the result is dangerously abnormal and must be phoned through
+  | "critical_called" // the call was made: who was told, by whom, when
   | "flag" // anyone handling the tube: possible problem, with a reason
   | "clear_flag" // lab: the flagged tube is fine
   | "reject"; // lab: the tube is unusable; a replacement tube is created
@@ -48,6 +50,8 @@ export const PERMISSIONS: Record<EventType, Role[]> = {
   authorise: ["doctor"],
   release: ["desk", "doctor"],
   amend: ["technician", "doctor"],
+  critical: ["technician", "doctor"],
+  critical_called: ["technician", "doctor", "desk"],
   flag: ["collector", "desk", "technician", "doctor"],
   clear_flag: ["technician", "doctor"],
   reject: ["technician", "doctor"],
@@ -305,8 +309,26 @@ export function applyEvent(input: OrderState, ev: LabEvent, ctx: { now: Date; ph
       advance(t, "authorised", at, by, missed);
       return result({ ok: true, changed: true, message: `${name}: result v${t.resultVersion} approved.` });
 
+    case "critical":
+      if (t.resultVersion === 0 || stageIndex(t.stage) < stageIndex("result_ready")) return result(refuse(`${name} has no result yet.`));
+      if (!ev.reason) return result(refuse("Say what is critical (e.g. which value and how high)."));
+      if (t.critical && t.critical.version === t.resultVersion) return result(noop(`${name} is already marked critical.`));
+      t.critical = { version: t.resultVersion, reason: ev.reason, by, at };
+      t.history.push({ stage: t.stage, at, by, note: `CRITICAL result: ${ev.reason}` });
+      return result({ ok: true, changed: true, message: `${name} marked CRITICAL. Phone the referring doctor or the patient now, then log the call.` });
+
+    case "critical_called":
+      if (!t.critical) return result(refuse(`${name} is not marked critical.`));
+      if (t.critical.calledAt) return result(noop(`The call for ${name} was already logged (${t.critical.calledWho}).`));
+      if (!ev.reason) return result(refuse("Say who was told (name and role), e.g. \"Dr. Mehta, referring doctor; read back confirmed\"."));
+      t.critical = { ...t.critical, calledAt: at, calledBy: by, calledWho: ev.reason };
+      t.history.push({ stage: t.stage, at, by, note: `critical result phoned to ${ev.reason}` });
+      return result({ ok: true, changed: true, message: `Call logged for ${name}: ${ev.reason}.` });
+
     case "release": {
       if (t.stage === "released" && t.releasedVersion === t.resultVersion) return result(noop(`${name} v${t.resultVersion} was already sent.`)); // a double click sends nothing twice
+      if (t.critical && !t.critical.calledAt)
+        return result(refuse(`${name} is a CRITICAL result. Phone the referring doctor or the patient and log the call before sending the report.`));
       if (t.stage !== "authorised" || t.authorisedVersion !== t.resultVersion) return result(refuse(`${name} cannot be sent: the current result (v${t.resultVersion}) is not approved by a doctor.`));
       if (!LAB_POLICY.partialRelease) {
         const notReady = order.tests.filter((x) => x !== t && !(x.stage === "authorised" || x.stage === "released"));

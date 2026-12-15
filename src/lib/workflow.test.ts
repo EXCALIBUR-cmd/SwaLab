@@ -164,6 +164,24 @@ describe("D. medical safety", () => {
     expect(r.last.ok).toBe(false);
   });
 
+  test("26. a critical result can't be sent until the call to the doctor or patient is logged", () => {
+    const approved = run(toVerified(fresh(["CBC"])), ev({ type: "authorise", testCode: "CBC", actor: doctor })).order;
+    const marked = run(approved, ev({ type: "critical", testCode: "CBC", reason: "haemoglobin 5.2", actor: doctor }));
+    expect(marked.last.ok).toBe(true);
+    expect(run(marked.order, ev({ type: "release", testCode: "CBC", actor: desk })).last.ok).toBe(false); // not phoned yet
+    expect(run(marked.order, ev({ type: "critical_called", testCode: "CBC", actor: desk })).last.ok).toBe(false); // must say who was told
+    const called = run(marked.order, ev({ type: "critical_called", testCode: "CBC", reason: "Dr. Mehta (referring doctor), read back", actor: desk }));
+    expect(called.order.tests[0].critical?.calledWho).toBe("Dr. Mehta (referring doctor), read back");
+    expect(run(called.order, ev({ type: "release", testCode: "CBC", actor: desk })).last.ok).toBe(true);
+  });
+
+  test("26. only lab staff can mark a result critical, and only once a result exists", () => {
+    expect(run(fresh(["CBC"]), ev({ type: "critical", testCode: "CBC", reason: "x", actor: tech })).last.ok).toBe(false); // no result yet
+    const v = toVerified(fresh(["CBC"]));
+    expect(run(v, ev({ type: "critical", testCode: "CBC", reason: "x", actor: desk })).last.ok).toBe(false);
+    expect(run(v, ev({ type: "critical", testCode: "CBC", reason: "platelets 8", actor: tech })).last.ok).toBe(true);
+  });
+
   test("16. correcting an approved result voids the approval: it must be checked and approved again", () => {
     let o = toVerified(fresh(["CBC"]));
     o = run(o, ev({ type: "authorise", testCode: "CBC", actor: doctor }), ev({ type: "release", testCode: "CBC", actor: desk })).order;

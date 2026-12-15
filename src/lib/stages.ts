@@ -62,6 +62,8 @@ export type TestState = {
   verifiedVersion: number | null; // which result version the technician checked
   authorisedVersion: number | null; // which result version the doctor approved
   releasedVersion: number | null; // which result version was sent to the patient
+  // A dangerously abnormal ("critical") result: must be phoned through before the report is sent.
+  critical?: { version: number; reason: string; by: string; at: string; calledAt?: string; calledBy?: string; calledWho?: string };
   history: HistoryEntry[];
 };
 

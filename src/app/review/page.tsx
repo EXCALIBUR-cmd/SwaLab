@@ -4,34 +4,65 @@ import { Suspense, useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Shell } from "@/components/Shell";
 import { LAB_POLICY } from "@/lib/catalog";
-import { newEvent, sendEvent, type SendResult } from "@/lib/client";
+import { newEvent, postJson } from "@/lib/client";
 import { readJson } from "@/lib/http";
 import { STAGE_LABEL, stageIndex, type Actor } from "@/lib/stages";
 import { formatIST } from "@/lib/time";
 import type { StaffOrder } from "@/lib/views";
 
 type Test = StaffOrder["tests"][number];
+type Reply = { ok: boolean; message: string };
+type Mode = "" | "repeat" | "send_back" | "amend" | "critical" | "critical_called";
+const criticalOpen = (t: Test) => !!t.critical && !t.critical.calledAt;
 
-// One screen for the three sign-offs after a result comes out:
+// One screen for the sign-offs after a result comes out:
 //   technician verifies (or repeats)  ->  doctor authorises (or sends back)  ->  desk/doctor sends it.
 // Each sign-off is tied to the result version it saw; correcting a result makes a new version and
-// all sign-offs must be done again. Buttons only appear for your role, and the server checks again.
-function TestRow({ t, staff, act }: { t: Test; staff: Actor; act: (type: string, t: Test, reason?: string) => Promise<void> }) {
+// all sign-offs must be done again. Sign-offs need a live connection: they are never saved offline.
+// Buttons only appear for your role, and the server checks everything again.
+function TestRow({ t, staff, act }: { t: Test; staff: Actor; act: (type: string, t: Test, reason?: string) => Promise<boolean> }) {
   const [reason, setReason] = useState("");
-  const [mode, setMode] = useState<"" | "repeat" | "send_back" | "amend">("");
+  const [mode, setMode] = useState<Mode>("");
   const r = staff.role;
+  const lab = r === "technician" || r === "doctor";
   const hasResult = stageIndex(t.stage) >= stageIndex("verified"); // a checked result exists
+  const resultOut = t.resultVersion > 0 && stageIndex(t.stage) >= stageIndex("result_ready");
 
   const btn = "rounded-lg px-3 py-1.5 text-sm text-white disabled:opacity-40";
+  const needsReason = mode === "amend" || mode === "critical" || mode === "critical_called";
   async function confirm() {
     if (!mode) return;
-    await act(mode, t, reason.trim() || undefined);
-    setMode("");
-    setReason("");
+    if (await act(mode, t, reason.trim() || undefined)) {
+      setMode("");
+      setReason("");
+    }
   }
 
+  const placeholder: Record<Exclude<Mode, "">, string> = {
+    repeat: "Reason (optional)",
+    send_back: "What should be re-checked? (optional)",
+    amend: "Why is the result being corrected? (required)",
+    critical: "Which value is critical? e.g. potassium 7.1 (required)",
+    critical_called: "Who was told? e.g. Dr. Mehta, referring doctor; read back (required)",
+  };
+  const confirmLabel: Record<Exclude<Mode, "">, string> = {
+    repeat: "Confirm repeat",
+    send_back: "Confirm send back",
+    amend: "Save correction",
+    critical: "Mark critical",
+    critical_called: "Log the call",
+  };
+
   return (
-    <li className="rounded-lg border bg-white p-3">
+    <li className={`rounded-lg border p-3 ${criticalOpen(t) ? "border-red-500 bg-red-50" : "bg-white"}`}>
+      {t.critical && (
+        <p className={`mb-2 rounded px-2 py-1 text-sm ${t.critical.calledAt ? "bg-slate-100 text-slate-700" : "bg-red-600 font-medium text-white"}`}>
+          CRITICAL: {t.critical.reason}.{" "}
+          {t.critical.calledAt
+            ? `Phoned to ${t.critical.calledWho} by ${t.critical.calledBy}, ${formatIST(t.critical.calledAt)}.`
+            : `Not phoned yet (marked ${formatIST(t.critical.at)} by ${t.critical.by}). It can't be sent until the call is logged.`}
+        </p>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <p className="font-medium">
@@ -59,23 +90,26 @@ function TestRow({ t, staff, act }: { t: Test; staff: Actor; act: (type: string,
             </>
           )}
           {t.stage === "authorised" && (r === "desk" || r === "doctor") && (
-            <button onClick={() => act("release", t)} className={`${btn} bg-teal-700`}>Send to patient</button>
+            <button disabled={criticalOpen(t)} title={criticalOpen(t) ? "Log the call first" : ""} onClick={() => act("release", t)} className={`${btn} bg-teal-700`}>
+              Send to patient
+            </button>
           )}
-          {hasResult && (r === "technician" || r === "doctor") && (
+          {criticalOpen(t) && (lab || r === "desk") && (
+            <button onClick={() => setMode("critical_called")} className={`${btn} bg-red-600`}>Log the call</button>
+          )}
+          {resultOut && lab && !(t.critical && t.critical.version === t.resultVersion) && (
+            <button onClick={() => setMode("critical")} className="rounded-lg border border-red-400 px-3 py-1.5 text-sm text-red-700">Critical result</button>
+          )}
+          {hasResult && lab && (
             <button onClick={() => setMode("amend")} className="rounded-lg border px-3 py-1.5 text-sm">Correct result</button>
           )}
         </div>
       </div>
       {mode && (
         <div className="mt-3 flex flex-wrap items-center gap-2 border-t pt-3">
-          <input
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            placeholder={mode === "amend" ? "Why is the result being corrected? (required)" : "Reason (optional)"}
-            className="min-w-60 flex-1 rounded-lg border px-3 py-1.5 text-sm"
-          />
-          <button disabled={mode === "amend" && !reason.trim()} onClick={confirm} className={`${btn} bg-slate-800`}>
-            {mode === "repeat" ? "Confirm repeat" : mode === "send_back" ? "Confirm send back" : "Save correction"}
+          <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder={placeholder[mode]} className="min-w-60 flex-1 rounded-lg border px-3 py-1.5 text-sm" />
+          <button disabled={needsReason && !reason.trim()} onClick={confirm} className={`${btn} ${mode.startsWith("critical") ? "bg-red-600" : "bg-slate-800"}`}>
+            {confirmLabel[mode]}
           </button>
           <button onClick={() => setMode("")} className="text-sm underline">Cancel</button>
           {mode === "amend" && (
@@ -83,6 +117,9 @@ function TestRow({ t, staff, act }: { t: Test; staff: Actor; act: (type: string,
               Creates result v{t.resultVersion + 1}. Verification and approval must be done again
               {t.releasedVersion != null ? "; the patient is told a corrected report is coming." : "."}
             </p>
+          )}
+          {mode === "critical" && (
+            <p className="w-full text-xs text-slate-500">The report can&apos;t be sent until someone logs that the referring doctor or the patient was phoned. The patient page never shows this.</p>
           )}
         </div>
       )}
@@ -95,7 +132,7 @@ function Review({ staff }: { staff: Actor }) {
   const [code, setCode] = useState(params.get("order") ?? "");
   const [order, setOrder] = useState<StaffOrder | null>(null);
   const [error, setError] = useState("");
-  const [result, setResult] = useState<SendResult | null>(null);
+  const [result, setResult] = useState<Reply | null>(null);
 
   const load = useCallback(async (id: string) => {
     if (!id.trim()) return;
@@ -125,25 +162,35 @@ function Review({ staff }: { staff: Actor }) {
     };
   }, [params]);
 
+  async function send(type: string, t: Test, reason?: string): Promise<Reply> {
+    const ev = newEvent(staff.staffId, { type, orderId: order!.orderId, testCode: t.code, ...(reason ? { reason } : {}) });
+    const d = await postJson("/api/events", ev);
+    return { ok: d.ok, message: d.message };
+  }
+
   async function act(type: string, t: Test, reason?: string) {
-    if (!order) return;
-    const r = await sendEvent(newEvent(staff.staffId, { type, orderId: order.orderId, testCode: t.code, ...(reason ? { reason } : {}) }));
+    if (!order) return false;
+    const r = await send(type, t, reason);
     setResult(r);
     await load(order.orderId);
+    return r.ok;
   }
 
   async function releaseAll() {
     if (!order) return;
-    for (const t of order.tests.filter((x) => x.stage === "authorised")) {
-      await sendEvent(newEvent(staff.staffId, { type: "release", orderId: order.orderId, testCode: t.code }));
-    }
-    setResult({ ok: true, message: "All approved results sent." });
+    const ready = order.tests.filter((x) => x.stage === "authorised" && !criticalOpen(x));
+    const replies: Reply[] = [];
+    for (const t of ready) replies.push(await send("release", t));
+    const failed = replies.filter((x) => !x.ok);
+    setResult(failed.length ? failed[0] : { ok: true, message: `${ready.length} approved results sent.` });
     await load(order.orderId);
   }
 
-  const approved = order?.tests.filter((t) => t.stage === "authorised").length ?? 0;
+  const sendable = order?.tests.filter((t) => t.stage === "authorised" && !criticalOpen(t)).length ?? 0;
   const canRelease = staff.role === "desk" || staff.role === "doctor";
   const allApproved = order ? order.tests.every((t) => stageIndex(t.stage) >= stageIndex("authorised")) : false;
+  // Unphoned critical results first, then the rest in order.
+  const tests = order ? [...order.tests].sort((a, b) => Number(criticalOpen(b)) - Number(criticalOpen(a))) : [];
 
   return (
     <>
@@ -152,11 +199,7 @@ function Review({ staff }: { staff: Actor }) {
         <button className="rounded-lg bg-teal-700 px-4 py-2 text-white">Open</button>
       </form>
       {error && <p className="mt-4 rounded-lg bg-red-50 p-3 text-red-800">{error}</p>}
-      {result && (
-        <p className={`mt-4 rounded-lg p-3 ${result.queued ? "bg-amber-100 text-amber-900" : result.ok ? "bg-emerald-100 text-emerald-900" : "bg-red-100 text-red-900"}`}>
-          {result.message}
-        </p>
-      )}
+      {result && <p className={`mt-4 rounded-lg p-3 ${result.ok ? "bg-emerald-100 text-emerald-900" : "bg-red-100 text-red-900"}`}>{result.message}</p>}
       {order && (
         <section className="mt-6 max-w-3xl">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -168,11 +211,13 @@ function Review({ staff }: { staff: Actor }) {
               ? "Each test can be sent as soon as it is approved; the patient sees which ones are still pending."
               : "Lab setting: the report is sent only when every test is approved."}
           </p>
-          {canRelease && approved > 1 && (LAB_POLICY.partialRelease || allApproved) && (
-            <button onClick={releaseAll} className="mt-3 rounded-lg bg-teal-700 px-4 py-2 text-sm text-white">Send all {approved} approved results</button>
+          {canRelease && sendable > 1 && (LAB_POLICY.partialRelease || allApproved) && (
+            <button onClick={releaseAll} className="mt-3 rounded-lg bg-teal-700 px-4 py-2 text-sm text-white">
+              Send all {sendable} approved results
+            </button>
           )}
           <ul className="mt-3 space-y-2">
-            {order.tests.map((t) => <TestRow key={t.code} t={t} staff={staff} act={act} />)}
+            {tests.map((t) => <TestRow key={t.code} t={t} staff={staff} act={act} />)}
           </ul>
         </section>
       )}
