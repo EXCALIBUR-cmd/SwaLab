@@ -8,8 +8,23 @@ import { stableWindow } from "./eta";
 
 const continuous = new Map(CATALOG.filter((t) => t.mode === "continuous").map((t) => [t.code, t.section]));
 
-/** Reads the current lab-wide conditions (server only). One small query each, cheap enough per request. */
+// Every patient page polls every 10 seconds, so lab conditions are cached briefly per server
+// instance. A change made through /api/lab clears it at once; other instances catch up in 15 s.
+let cached: { at: number; lab: LabConditions } | null = null;
+const CACHE_MS = 15_000;
+export function forgetLab() {
+  cached = null;
+}
+
+/** Reads the current lab-wide conditions (server only). */
 export async function loadLab(now = new Date()): Promise<LabConditions> {
+  if (cached && Date.now() - cached.at < CACHE_MS) return cached.lab;
+  const lab = await readLab(now);
+  cached = { at: Date.now(), lab };
+  return lab;
+}
+
+async function readLab(now: Date): Promise<LabConditions> {
   const [notices, waiting] = await Promise.all([
     LabNotice.find({
       endedAt: null,

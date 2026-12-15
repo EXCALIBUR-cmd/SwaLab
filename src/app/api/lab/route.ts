@@ -2,7 +2,7 @@ import { route } from "@/lib/api";
 import { requireStaff } from "@/lib/auth";
 import { CATALOG, SECTIONS, type Section } from "@/lib/catalog";
 import { LabEvent, LabNotice } from "@/lib/models";
-import { loadLab, refreshWindows } from "@/lib/labStatus";
+import { forgetLab, loadLab, refreshWindows } from "@/lib/labStatus";
 import { addMinutes, formatIST, istDate, nextBatch } from "@/lib/time";
 
 // Upcoming batch runs that can be cancelled, e.g. "Hormones 2:00 pm today".
@@ -87,6 +87,7 @@ export const POST = route(async function change(req: Request) {
   }
 
   // Move every affected patient's window once, now, rather than as each one refreshes.
+  forgetLab();
   const lab = await loadLab(now);
   const { moved } = await refreshWindows(lab, now);
   await LabEvent.create({
