@@ -49,7 +49,9 @@ const TestSchema = new Schema(
 
 const OrderSchema = new Schema(
   {
-    orderId: { type: String, required: true, unique: true }, // LAB-261215-0003; tubes add -A, -B ...
+    orderId: { type: String, required: true, unique: true },
+    // Set by the desk screen once per form: a double click or a retried request can't make two orders.
+    requestId: { type: String, unique: true, sparse: true }, // LAB-261215-0003; tubes add -A, -B ...
     trackingToken: { type: String, required: true, unique: true }, // secret part of the patient link
     revokedTokens: { type: [String], default: [], index: true }, // old links after a phone correction
     tokenExpiresAt: { type: Date, default: null }, // set when the whole order is released

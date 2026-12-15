@@ -18,7 +18,8 @@ type Result = {
     tests: { name: string; barcode: string; releaseEta: string | null }[];
   };
   link: string;
-  notice: { channel: string; to: string; text: string };
+  notice: { channel: string; to: string; text: string } | null;
+  repeated?: boolean;
 };
 
 const DELIVERY: { value: DeliveryMethod; label: string }[] = [
@@ -37,6 +38,9 @@ function RegisterForm() {
   const [error, setError] = useState("");
   const [result, setResult] = useState<Result | null>(null);
   const [dup, setDup] = useState<Duplicate | null>(null);
+  // One id per filled-in form: if the request is sent twice (double click, retry after a timeout),
+  // the server returns the order it already made instead of creating a second one.
+  const [requestId, setRequestId] = useState(() => crypto.randomUUID());
 
   async function submit(e?: React.FormEvent, confirmDuplicate = false) {
     e?.preventDefault();
@@ -46,7 +50,7 @@ function RegisterForm() {
     const res = await fetch("/api/orders", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ phone, tests, delivery: { method, contact: email }, confirmDuplicate }),
+      body: JSON.stringify({ requestId, phone, tests, delivery: { method, contact: email }, confirmDuplicate }),
     });
     const data = await readJson(res);
     setBusy(false);
@@ -61,6 +65,7 @@ function RegisterForm() {
     setTests([]);
     setEmail("");
     setMethod("whatsapp");
+    setRequestId(crypto.randomUUID());
   }
 
   if (result) {
@@ -102,6 +107,12 @@ function RegisterForm() {
           </div>
         </section>
 
+        {!result.notice ? (
+          <section className="rounded-xl border border-amber-300 bg-amber-50 p-5 text-sm text-amber-900">
+            This form had already been submitted, so no second order was made. This is the order it created, and the patient
+            already has the message.
+          </section>
+        ) : (
         <section>
           <p className="mb-2 text-sm text-slate-500">
             Message the patient receives now ({result.notice.channel} to {result.notice.to}). <em>Mocked, not actually sent.</em>
@@ -111,6 +122,7 @@ function RegisterForm() {
             <div className="mt-3 whitespace-pre-line break-words rounded-2xl rounded-tl-none bg-white p-3 text-sm shadow [overflow-wrap:anywhere]">{result.notice.text}</div>
           </div>
         </section>
+        )}
       </div>
     );
   }

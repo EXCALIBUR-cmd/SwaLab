@@ -27,6 +27,16 @@ export const POST = route(async function register(req: Request) {
   if (method === "email" && !/^\S+@\S+\.\S+$/.test(contact)) return Response.json({ error: "Enter a valid email, or pick another delivery option." }, { status: 400 });
 
   const now = new Date();
+  const requestId = /^[A-Za-z0-9-]{8,64}$/.test(String(body?.requestId ?? "")) ? String(body.requestId) : undefined;
+  const link = (token: string) => `${new URL(req.url).origin}/track/${token}`;
+  if (requestId) {
+    const already = await Order.findOne({ requestId }).lean();
+    if (already) {
+      // The same form submitted twice (double click, or a retry after a timeout): answer with the
+      // order it already created instead of making a second one.
+      return Response.json({ order: staffView(toDTO(already), now, await loadLab(now)), link: link(already.trackingToken), repeated: true, notice: null });
+    }
+  }
   // Same phone, same test, still unfinished from the last 24 hours: probably a double
   // registration (or a family member). The desk confirms instead of a silent second order.
   if (!body?.confirmDuplicate) {
@@ -52,19 +62,30 @@ export const POST = route(async function register(req: Request) {
   const lab = await loadLab(now);
   const promise = stableWindow(null, reportEta(state, now, lab)!);
 
-  const doc = await Order.create({
-    orderId,
-    trackingToken: newToken(),
-    phone,
-    delivery: { method, contact: method === "email" ? contact : method === "collect" ? "" : phone },
-    samples: state.samples,
-    tests: state.tests.map((t) => ({ ...t, history: t.history.map((h) => ({ ...h, by: actor.name })) })),
-    promise,
-  });
+  let doc;
+  try {
+    doc = await Order.create({
+      requestId,
+      orderId,
+      trackingToken: newToken(),
+      phone,
+      delivery: { method, contact: method === "email" ? contact : method === "collect" ? "" : phone },
+      samples: state.samples,
+      tests: state.tests.map((t) => ({ ...t, history: t.history.map((h) => ({ ...h, by: actor.name })) })),
+      promise,
+    });
+  } catch (err) {
+    // Two copies of the same form at the very same moment: the second hits the unique requestId.
+    if ((err as { code?: number })?.code === 11000 && requestId) {
+      const first = await Order.findOne({ requestId }).lean();
+      if (first) return Response.json({ order: staffView(toDTO(first), now, lab), link: link(first.trackingToken), repeated: true, notice: null });
+    }
+    throw err;
+  }
   await LabEvent.create({ _id: crypto.randomUUID(), orderId, type: "register", actor, serverTime: now, deviceTime: now, outcome: { ok: true, changed: true, message: `Registered ${tests.join(", ")}` } });
 
   const order = staffView(toDTO(doc.toObject()), now, lab);
-  const link = `${new URL(req.url).origin}/track/${order.trackingToken}`;
+  const trackLink = link(order.trackingToken);
   const channel = method === "whatsapp" ? "WhatsApp" : "SMS";
   const slowNote = tests
     .map(getTest)
@@ -73,8 +94,8 @@ export const POST = route(async function register(req: Request) {
     .join(" ");
   return Response.json({
     order,
-    link,
-    notice: { channel, to: order.phoneMasked, text: registrationMessage({ channel, orderId, testNames: tests.map((c) => getTest(c).patientName), slowNote, link, window: promise }) },
+    link: trackLink,
+    notice: { channel, to: order.phoneMasked, text: registrationMessage({ channel, orderId, testNames: tests.map((c) => getTest(c).patientName), slowNote, link: trackLink, window: promise }) },
   });
 });
 
