@@ -7,6 +7,7 @@ import { reportEta, staffView } from "@/lib/views";
 import { stableWindow } from "@/lib/eta";
 import { registrationMessage } from "@/lib/messages";
 import { newOrder } from "@/lib/workflow";
+import { loadLab } from "@/lib/labStatus";
 
 import { newToken } from "@/lib/tokens";
 
@@ -48,7 +49,8 @@ export const POST = route(async function register(req: Request) {
   const counter = await Counter.findOneAndUpdate({ _id: day }, { $inc: { seq: 1 } }, { upsert: true, returnDocument: "after" });
   const orderId = `LAB-${day}-${String(counter.seq).padStart(4, "0")}`;
   const state = newOrder(orderId, tests, now.toISOString());
-  const promise = stableWindow(null, reportEta(state, now)!);
+  const lab = await loadLab(now);
+  const promise = stableWindow(null, reportEta(state, now, lab)!);
 
   const doc = await Order.create({
     orderId,
@@ -61,7 +63,7 @@ export const POST = route(async function register(req: Request) {
   });
   await LabEvent.create({ _id: crypto.randomUUID(), orderId, type: "register", actor, serverTime: now, deviceTime: now, outcome: { ok: true, changed: true, message: `Registered ${tests.join(", ")}` } });
 
-  const order = staffView(toDTO(doc.toObject()), now);
+  const order = staffView(toDTO(doc.toObject()), now, lab);
   const link = `${new URL(req.url).origin}/track/${order.trackingToken}`;
   const channel = method === "whatsapp" ? "WhatsApp" : "SMS";
   const slowNote = tests
@@ -88,5 +90,6 @@ export const GET = route(async function board(req: Request) {
   ]);
   const refusedBy = Object.fromEntries(refused.map((r) => [r._id, r.n]));
   const now = new Date();
-  return Response.json({ actor, orders: docs.map((d) => ({ ...staffView(toDTO(d), now), refusedScans: refusedBy[d.orderId] ?? 0 })) });
+  const lab = await loadLab(now);
+  return Response.json({ actor, lab, orders: docs.map((d) => ({ ...staffView(toDTO(d), now, lab), refusedScans: refusedBy[d.orderId] ?? 0 })) });
 });

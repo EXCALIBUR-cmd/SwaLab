@@ -3,7 +3,7 @@ import { STAGES } from "./stages";
 
 // During development, hot reload keeps the previously built model (with its OLD schema)
 // in memory, so new fields are silently dropped. Throw the old ones away so edits apply.
-if (process.env.NODE_ENV !== "production") mongoose.deleteModel(/^(Order|Counter|LabEvent|Staff|Attempt)$/);
+if (process.env.NODE_ENV !== "production") mongoose.deleteModel(/^(Order|Counter|LabEvent|Staff|Attempt|LabNotice)$/);
 
 const by = { reason: String, by: String, at: Date };
 
@@ -109,3 +109,24 @@ export const Attempt: Model<AttemptDoc> = (mongoose.models.Attempt as Model<Atte
 const CounterSchema = new Schema({ _id: { type: String, required: true }, seq: { type: Number, default: 0 } });
 type CounterDoc = InferSchemaType<typeof CounterSchema>;
 export const Counter: Model<CounterDoc> = (mongoose.models.Counter as Model<CounterDoc>) || mongoose.model<CounterDoc>("Counter", CounterSchema);
+
+// Lab-wide notices that change estimates: an analyser down, a batch run cancelled, a closed day.
+// Never deleted: ending one sets endedAt, so the history of outages stays.
+const LabNoticeSchema = new Schema(
+  {
+    _id: { type: String, required: true },
+    kind: { type: String, enum: ["down", "cancelled_run", "closed_day"], required: true },
+    section: String,
+    until: Date, // down: expected back
+    runAt: Date, // cancelled_run: the run that won't happen
+    day: String, // closed_day: "2026-12-25"
+    reason: String,
+    by: { staffId: String, name: String, role: String },
+    endedAt: { type: Date, default: null },
+    endedBy: { staffId: String, name: String, role: String },
+  },
+  { timestamps: true }
+);
+export type LabNoticeDoc = InferSchemaType<typeof LabNoticeSchema>;
+export const LabNotice: Model<LabNoticeDoc> =
+  (mongoose.models.LabNotice as Model<LabNoticeDoc>) || mongoose.model<LabNoticeDoc>("LabNotice", LabNoticeSchema);

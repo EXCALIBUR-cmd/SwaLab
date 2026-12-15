@@ -10,6 +10,7 @@ const NAV: { href: string; label: string; roles: Role[] }[] = [
   { href: "/board", label: "Desk board", roles: ["desk", "owner", "technician", "doctor", "collector"] },
   { href: "/station", label: "Scan station", roles: ["collector", "desk", "technician", "doctor"] },
   { href: "/review", label: "Review & release", roles: ["technician", "doctor", "desk", "owner"] },
+  { href: "/lab", label: "Lab status", roles: ["technician", "owner", "desk", "doctor"] },
   { href: "/staff", label: "Staff", roles: ["owner"] },
   { href: "/poster", label: "QR poster", roles: ["desk", "owner"] },
 ];

@@ -5,6 +5,7 @@ const cards = [
   { href: "/board", who: "Everyone", title: "Desk board", text: "Every open order, what needs a person first, and the full history of each one." },
   { href: "/station", who: "Collection & lab staff", title: "Scan station", text: "Scan tubes as they move. Works offline: scans wait on the device and sync later." },
   { href: "/review", who: "Technician / doctor / desk", title: "Review & release", text: "Verify, approve and send each result. Every sign-off is tied to the result version it saw." },
+  { href: "/lab", who: "Technician / owner", title: "Lab status", text: "Analyser down, a batch run cancelled, a holiday: one switch moves every affected patient's time, once." },
   { href: "/poster", who: "Waiting room", title: "QR poster", text: "Patients scan it, enter their order number + last 4 phone digits." },
   { href: "/staff", who: "Owner", title: "Staff", text: "Switch an account off when someone leaves; it stops working on their next action." },
 ];

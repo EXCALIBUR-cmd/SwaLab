@@ -6,6 +6,7 @@ import { Shell } from "@/components/Shell";
 import { formatIST, formatWindow } from "@/lib/time";
 import { STAGE_LABEL, scanPointFor, type Actor } from "@/lib/stages";
 import type { StaffOrder } from "@/lib/views";
+import type { LabConditions } from "@/lib/lab";
 import { readJson } from "@/lib/http";
 import { postJson } from "@/lib/client";
 
@@ -160,6 +161,7 @@ function OrderCard({ o, staff }: { o: BoardOrder; staff: Actor }) {
               )}
             </span>
             <span className="flex items-center gap-2">
+              {t.machineDown && <span className="whitespace-nowrap rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-900">analyser down</span>}
               {t.overdue > 0 && <span className="whitespace-nowrap rounded bg-red-100 px-2 py-0.5 text-xs text-red-800">stuck +{hm(t.overdue)}</span>}
               <span className={`whitespace-nowrap rounded px-2 py-0.5 text-xs ${STAGE_COLOR[t.stage]}`}>{STAGE_LABEL[t.stage]}</span>
             </span>
@@ -187,6 +189,7 @@ function OrderCard({ o, staff }: { o: BoardOrder; staff: Actor }) {
 
 function Board({ staff }: { staff: Actor }) {
   const [orders, setOrders] = useState<BoardOrder[] | null>(null);
+  const [lab, setLab] = useState<LabConditions | null>(null);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
 
@@ -195,7 +198,13 @@ function Board({ staff }: { staff: Actor }) {
     const load = () =>
       fetch("/api/orders", { cache: "no-store" })
         .then(readJson)
-        .then((d) => alive && (d.orders ? (setOrders(d.orders as BoardOrder[]), setError("")) : setError(d.error || "Could not load")))
+        .then((d) => {
+          if (!alive) return;
+          if (!d.orders) return setError(d.error || "Could not load");
+          setOrders(d.orders as BoardOrder[]);
+          setLab((d.lab as LabConditions) ?? null);
+          setError("");
+        })
         .catch(() => alive && setError("Could not load"));
     load();
     const id = setInterval(load, 10_000); // polling is enough here; no websockets needed
@@ -214,6 +223,15 @@ function Board({ staff }: { staff: Actor }) {
 
   return (
     <>
+      {lab && (Object.keys(lab.down).length > 0 || lab.cancelledRuns.length > 0) && (
+        <p className="mb-3 rounded-lg bg-amber-100 p-3 text-sm text-amber-900">
+          {Object.entries(lab.down).map(([s, d]) => `${s} analyser down until ${formatIST(d!.until)}`).join(" · ")}
+          {Object.keys(lab.down).length > 0 && lab.cancelledRuns.length > 0 && " · "}
+          {lab.cancelledRuns.length > 0 && `${lab.cancelledRuns.length} batch run(s) cancelled`}
+          {" · "}
+          <Link href="/lab" className="underline">Lab status</Link>
+        </p>
+      )}
       <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search order, tube barcode or last 4 phone digits" className="mb-3 w-full max-w-md rounded-lg border bg-white px-3 py-2" />
       <p className="mb-4 flex flex-wrap gap-x-3 text-sm text-slate-600">
         <span>Refreshes every 10 seconds.</span>

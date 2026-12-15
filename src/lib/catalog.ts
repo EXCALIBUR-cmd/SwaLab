@@ -57,7 +57,13 @@ export const ASSUME = {
   doctorMinutes: 60, // longer review for tests flagged doctorReview (e.g. cultures)
   releaseMinutes: 30, // all checks done -> report released
   hours: { weekday: ["07:00", "21:00"], sunday: ["07:00", "13:00"] } as const,
+  // The pathologist is in for fewer hours than the rest of the staff; approvals wait for them.
+  doctorHours: { weekday: ["09:00", "19:00"], sunday: ["09:00", "12:00"] } as const,
 };
+
+// How many tubes per hour each continuous section's analyser gets through (mocked). Used to turn
+// "how many tubes are waiting" into a queue time; batch sections run everything at set times.
+export const SECTION_CAPACITY_PER_HOUR: Record<Section, number> = { Haematology: 40, Biochemistry: 30, Hormones: 0, Microbiology: 20 };
 
 /** Reasons a tube can be flagged or declared unusable (the picker on the problem-tube station). */
 export const TUBE_PROBLEMS = ["Clotted", "Haemolysed", "Leaked", "Wrong tube type", "Too warm or too late in transit", "Not enough sample", "Label damaged"];

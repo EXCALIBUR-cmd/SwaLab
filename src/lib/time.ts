@@ -7,17 +7,23 @@ export function addMinutes(d: Date, m: number): Date {
 }
 
 // Next batch start at or after `from`, for batch times like ["14:00","20:00"] in IST.
-export function nextBatch(from: Date, times: string[]): Date {
+// `skip` lets a cancelled run be passed over (the next one is used instead).
+export function nextBatch(from: Date, times: string[], skip: (run: Date) => boolean = () => false): Date {
   const shifted = new Date(from.getTime() + IST_OFFSET_MIN * 60_000); // IST wall clock, read with UTC getters
-  for (let day = 0; day < 3; day++) {
+  for (let day = 0; day < 7; day++) {
     for (const t of [...times].sort()) {
       const [h, m] = t.split(":").map(Number);
       const candidate = Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth(), shifted.getUTCDate() + day, h, m);
       const real = new Date(candidate - IST_OFFSET_MIN * 60_000);
-      if (real.getTime() >= from.getTime()) return real;
+      if (real.getTime() >= from.getTime() && !skip(real)) return real;
     }
   }
   throw new Error("no batch found");
+}
+
+/** "2026-12-25": the date in India for a real Date (used for lab closures). */
+export function istDate(d: Date): string {
+  return new Date(d.getTime() + IST_OFFSET_MIN * 60_000).toISOString().slice(0, 10);
 }
 
 /** "4:20 pm" for today, otherwise the full date and time (IST). Keeps a timeline readable. */
@@ -64,9 +70,13 @@ export type StaffHours = { weekday: readonly [string, string]; sunday: readonly 
  * and can start at `earliest` will finish, given the lab's opening hours (IST).
  * If it can't finish before that day's closing, it moves to the next opening time.
  */
-export function staffFinish(earliest: Date, minutes: number, hours: StaffHours): Date {
+export function staffFinish(earliest: Date, minutes: number, hours: StaffHours, closedDays: string[] = []): Date {
   let start = earliest;
-  for (let i = 0; i < 14; i++) {
+  for (let i = 0; i < 30; i++) {
+    if (closedDays.includes(istDate(start))) {
+      start = addMinutes(start, 24 * 60 - istMinutes(start)); // closed all day (holiday): try the next day
+      continue;
+    }
     const [open, close] = istWeekday(start) === 0 ? hours.sunday : hours.weekday;
     const o = toMin(open);
     const c = toMin(close);

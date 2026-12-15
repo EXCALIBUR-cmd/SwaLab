@@ -5,6 +5,7 @@ import { toDTO } from "@/lib/serialize";
 import { patientView, reportEta } from "@/lib/views";
 import { stableWindow } from "@/lib/eta";
 import { toState } from "@/lib/serialize";
+import { loadLab } from "@/lib/labStatus";
 
 // Patient tracking data. Reached only with the secret token from the SMS/WhatsApp link, or after
 // the QR lookup checks the order number + last 4 phone digits.
@@ -23,8 +24,9 @@ export const GET = route(async function track(_req: Request, ctx: RouteContext<"
     return Response.json({ error: "This link has expired. Please contact the lab for a copy of your report.", gone: "expired" }, { status: 410 });
 
   const now = new Date();
+  const lab = await loadLab(now);
   if (!doc.releasedAt) {
-    const eta = reportEta(toState(doc.toObject()), now);
+    const eta = reportEta(toState(doc.toObject()), now, lab);
     const prev = doc.promise?.from ? { from: doc.promise.from.toISOString(), to: doc.promise.to!.toISOString(), changes: doc.promise.changes ?? 0 } : null;
     if (eta) {
       const next = stableWindow(prev, eta);
@@ -37,5 +39,5 @@ export const GET = route(async function track(_req: Request, ctx: RouteContext<"
       await doc.save();
     }
   }
-  return Response.json({ order: patientView(toDTO(doc.toObject()), now) });
+  return Response.json({ order: patientView(toDTO(doc.toObject()), now, lab) });
 });

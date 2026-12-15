@@ -1,21 +1,22 @@
 import { CONTAINER_LABEL, getTest } from "./catalog";
 import { overdueMinutes, patientMessage, reportReadyAt, testReadyAt, testReleaseAt, waitingForNewSample } from "./eta";
 import { STAGES, STAGE_LABEL, stageIndex, type OrderDTO, type OrderState, type Stage, type TestState } from "./stages";
+import { NORMAL_LAB, type LabConditions } from "./lab";
 
 // No report time while any test is waiting for a fresh sample or sits on a flagged tube:
 // it depends on the patient or on a decision, so we don't invent one.
-export function reportEta(o: OrderState, now: Date): Date | null {
+export function reportEta(o: OrderState, now: Date, lab: LabConditions = NORMAL_LAB): Date | null {
   if (o.releasedAt) return new Date(o.releasedAt);
   const blocked = o.tests.some((t) => {
     const tube = o.samples.find((s) => s.barcode === t.barcode);
     return waitingForNewSample(t) || tube?.status === "flagged" || !!tube?.identityPending;
   });
-  return blocked ? null : reportReadyAt(o.tests, now, null);
+  return blocked ? null : reportReadyAt(o.tests, now, null, lab);
 }
 
 // Staff view: everything, plus fresh estimates and where each test is stuck.
-export function staffView(o: OrderDTO, now = new Date()) {
-  const eta = reportEta(o, now);
+export function staffView(o: OrderDTO, now = new Date(), lab: LabConditions = NORMAL_LAB) {
+  const eta = reportEta(o, now, lab);
   return {
     ...o,
     reportEta: eta ? eta.toISOString() : null,
@@ -24,9 +25,10 @@ export function staffView(o: OrderDTO, now = new Date()) {
       ...t,
       name: getTest(t.code).name,
       section: getTest(t.code).section,
-      eta: waitingForNewSample(t) ? null : testReadyAt(t, now).toISOString(),
-      releaseEta: waitingForNewSample(t) ? null : testReleaseAt(t, now).toISOString(),
-      overdue: overdueMinutes(t, now),
+      eta: waitingForNewSample(t) ? null : testReadyAt(t, now, lab).toISOString(),
+      releaseEta: waitingForNewSample(t) ? null : testReleaseAt(t, now, lab).toISOString(),
+      overdue: overdueMinutes(t, now, lab),
+      machineDown: !!lab.down[getTest(t.code).section] && stageIndex(t.stage) < stageIndex("result_ready"),
     })),
   };
 }
@@ -59,7 +61,7 @@ function patientSteps(t: TestState) {
 }
 
 // Patient view: no phone number, token, barcodes or staff names; plain words; progress only.
-export function patientView(o: OrderDTO, now = new Date()) {
+export function patientView(o: OrderDTO, now = new Date(), lab: LabConditions = NORMAL_LAB) {
   return {
     orderId: o.orderId,
     createdAt: o.createdAt,
@@ -75,8 +77,8 @@ export function patientView(o: OrderDTO, now = new Date()) {
         stage: t.stage,
         released: t.stage === "released",
         recollect: waitingForNewSample(t),
-        message: patientMessage(t, tube),
-        late: !blocked && overdueMinutes(t, now) > 0,
+        message: patientMessage(t, tube, lab),
+        late: !blocked && overdueMinutes(t, now, lab) > 0,
         steps: patientSteps(t),
       };
     }),
