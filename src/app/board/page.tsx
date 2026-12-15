@@ -1,19 +1,32 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Shell } from "@/components/Shell";
-import { formatIST } from "@/lib/time";
-import { STAGE_LABEL, scanPointFor } from "@/lib/stages";
+import { formatIST, formatWindow } from "@/lib/time";
+import { STAGE_LABEL, scanPointFor, type Actor } from "@/lib/stages";
 import type { StaffOrder } from "@/lib/views";
 import { readJson } from "@/lib/http";
+import { postJson } from "@/lib/client";
+
+type BoardOrder = StaffOrder & { refusedScans: number };
 
 const STAGE_COLOR: Record<string, string> = {
   registered: "bg-slate-100 text-slate-700",
   collected: "bg-sky-100 text-sky-800",
   in_lab: "bg-indigo-100 text-indigo-800",
   testing: "bg-amber-100 text-amber-800",
-  checking: "bg-violet-100 text-violet-800",
-  done: "bg-emerald-100 text-emerald-800",
+  result_ready: "bg-violet-100 text-violet-800",
+  verified: "bg-fuchsia-100 text-fuchsia-800",
+  authorised: "bg-teal-100 text-teal-800",
+  released: "bg-emerald-100 text-emerald-800",
+};
+const TUBE_COLOR: Record<string, string> = {
+  registered: "bg-slate-100 text-slate-700",
+  collected: "bg-sky-100 text-sky-800",
+  received: "bg-indigo-100 text-indigo-800",
+  flagged: "bg-amber-200 text-amber-900",
+  rejected: "bg-red-100 text-red-800 line-through",
 };
 
 function hm(min: number) {
@@ -21,8 +34,150 @@ function hm(min: number) {
   return h ? `${h}h ${min % 60}m` : `${min}m`;
 }
 
-export default function BoardPage() {
-  const [orders, setOrders] = useState<StaffOrder[] | null>(null);
+// What needs a person, most urgent first.
+const needsSample = (o: StaffOrder) => !o.releasedAt && o.tests.some((t) => t.recollect && t.stage === "registered");
+const flagged = (o: StaffOrder) => o.samples.some((s) => s.status === "flagged");
+const isStuck = (o: StaffOrder) => !o.releasedAt && o.tests.some((t) => t.overdue > 0);
+const toAuthorise = (o: StaffOrder) => o.tests.some((t) => t.stage === "verified");
+const toRelease = (o: StaffOrder) => o.tests.some((t) => t.stage === "authorised");
+// The collection scan (with the identity check) was skipped: the tube was first seen at the lab.
+const identityUnchecked = (o: StaffOrder) =>
+  o.tests.some((t) => t.history.some((h) => h.stage === "collected" && h.note === "scan missed"));
+const priority = (o: StaffOrder) =>
+  needsSample(o) ? 0 : flagged(o) ? 1 : isStuck(o) ? 2 : toRelease(o) ? 3 : toAuthorise(o) ? 4 : o.releasedAt ? 6 : 5;
+
+type AuditEvent = { type: string; barcode?: string; testCode?: string; reason?: string; actor?: { name: string }; deviceTime?: string; serverTime: string; outcome?: { ok: boolean; message: string } };
+
+function History({ orderId }: { orderId: string }) {
+  const [events, setEvents] = useState<AuditEvent[] | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    fetch(`/api/orders/${orderId}/events`, { cache: "no-store" })
+      .then(readJson)
+      .then((d) => (d.ok ? setEvents(d.events as AuditEvent[]) : setError(d.message)))
+      .catch(() => setError("Could not load history."));
+  }, [orderId]);
+  if (error) return <p className="mt-3 text-sm text-red-700">{error}</p>;
+  if (!events) return <p className="mt-3 text-sm text-slate-500">Loading history…</p>;
+  return (
+    <ol className="mt-3 space-y-1 border-t pt-3 text-xs">
+      {events.map((e, i) => {
+        const late = e.deviceTime && Math.abs(new Date(e.serverTime).getTime() - new Date(e.deviceTime).getTime()) > 5 * 60_000;
+        return (
+          <li key={i} className={e.outcome?.ok === false ? "text-red-700" : "text-slate-700"}>
+            <span className="font-mono">{formatIST(e.serverTime)}</span> · {e.actor?.name ?? "?"} · <strong>{e.type}</strong>
+            {e.barcode ? ` ${e.barcode}` : ""}
+            {e.testCode ? ` ${e.testCode}` : ""} — {e.outcome?.ok === false ? "refused: " : ""}
+            {e.outcome?.message}
+            {late && <span className="text-amber-700"> (done on device at {formatIST(e.deviceTime!)}, synced later)</span>}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function CorrectPhone({ orderId, onDone }: { orderId: string; onDone: (msg: string) => void }) {
+  const [phone, setPhone] = useState("");
+  const [msg, setMsg] = useState("");
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    const d = await postJson(`/api/orders/${orderId}/phone`, { phone, reason: "wrong number at registration" });
+    if (!d.ok) return setMsg(d.message);
+    onDone(d.message);
+  }
+  return (
+    <form onSubmit={save} className="mt-3 flex flex-wrap items-center gap-2 border-t pt-3 text-sm">
+      <input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="numeric" placeholder="Correct 10-digit number" className="rounded-lg border px-3 py-1.5" />
+      <button className="rounded-lg bg-teal-700 px-3 py-1.5 text-white">Save and send new link</button>
+      <span className="text-xs text-slate-500">The old tracking link stops working immediately.</span>
+      {msg && <span className="w-full text-red-700">{msg}</span>}
+    </form>
+  );
+}
+
+function OrderCard({ o, staff }: { o: BoardOrder; staff: Actor }) {
+  const [open, setOpen] = useState<"" | "history" | "phone">("");
+  const [note, setNote] = useState("");
+  const canPhone = staff.role === "desk" || staff.role === "owner";
+  return (
+    <article className={`rounded-xl border p-4 ${needsSample(o) ? "border-red-400 bg-red-50" : flagged(o) ? "border-amber-400 bg-amber-50" : "bg-white"}`}>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <div>
+          <span className="font-mono font-semibold">{o.orderId}</span>
+          <span className="ml-3 text-sm text-slate-500">{o.phoneMasked}</span>
+          {o.refusedScans > 0 && <span className="ml-2 rounded bg-red-100 px-1.5 text-xs text-red-800">{o.refusedScans} refused action(s) today</span>}
+          {identityUnchecked(o) && <span className="ml-2 rounded bg-amber-100 px-1.5 text-xs text-amber-900">identity not confirmed at collection</span>}
+        </div>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+          {o.releasedAt ? (
+            <span className="text-emerald-700">All released {formatIST(o.releasedAt)}</span>
+          ) : needsSample(o) ? (
+            <span className="whitespace-nowrap rounded-full bg-red-700 px-3 py-1 text-white">Call patient: new sample needed</span>
+          ) : flagged(o) ? (
+            <span className="whitespace-nowrap rounded-full bg-amber-600 px-3 py-1 text-white">Tube flagged: lab to decide</span>
+          ) : (
+            <span>
+              Patient told: <strong>{o.promise ? formatWindow(o.promise) : "-"}</strong>
+              {o.reportEta && o.promise && new Date(o.reportEta) > new Date(o.promise.to) && <span className="ml-1 text-red-700">(now later: {formatIST(o.reportEta)})</span>}
+            </span>
+          )}
+          <a href={`/track/${o.trackingToken}`} target="_blank" className="text-teal-700 underline">patient view</a>
+        </div>
+      </div>
+
+      <div className="mt-2 flex flex-wrap gap-2 text-xs">
+        {o.samples.map((s) => (
+          <span key={s.barcode} title={s.flag?.reason ?? s.rejection?.reason ?? ""} className={`rounded px-2 py-0.5 font-mono ${TUBE_COLOR[s.status]}`}>
+            {s.barcode.split("-").pop()} {s.containerLabel} · {s.status}
+            {s.flag && ` (${s.flag.reason})`}
+            {s.rejection && ` (${s.rejection.reason})`}
+          </span>
+        ))}
+      </div>
+
+      <ul className="mt-3 grid gap-2 sm:grid-cols-2">
+        {o.tests.map((t) => (
+          <li key={t.code} className="flex items-center justify-between gap-2 rounded-lg border bg-white px-3 py-2 text-sm">
+            <span>
+              {t.name}
+              {t.resultVersion > 1 && <span className="ml-2 text-xs text-violet-700">v{t.resultVersion}</span>}
+              {t.repeat && t.stage !== "released" && <span className="ml-2 text-xs text-amber-700">repeat</span>}
+              {t.recollect && t.stage === "registered" && <span className="ml-2 text-xs text-red-700">new sample needed</span>}
+              {t.history.some((h) => h.note === "scan missed") && (
+                <span className="ml-2 rounded bg-slate-100 px-1.5 text-xs text-slate-600">
+                  missed: {[...new Set(t.history.filter((h) => h.note === "scan missed").map((h) => scanPointFor(h.stage, t.section)))].join(", ")}
+                </span>
+              )}
+            </span>
+            <span className="flex items-center gap-2">
+              {t.overdue > 0 && <span className="whitespace-nowrap rounded bg-red-100 px-2 py-0.5 text-xs text-red-800">stuck +{hm(t.overdue)}</span>}
+              <span className={`whitespace-nowrap rounded px-2 py-0.5 text-xs ${STAGE_COLOR[t.stage]}`}>{STAGE_LABEL[t.stage]}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+
+      <div className="mt-3 flex flex-wrap gap-3 text-sm">
+        {(toAuthorise(o) || toRelease(o) || o.tests.some((t) => t.stage === "result_ready")) && (
+          <Link href={`/review?order=${o.orderId}`} className="text-teal-700 underline">Review &amp; release</Link>
+        )}
+        {staff.role !== "collector" && (
+          <button onClick={() => setOpen(open === "history" ? "" : "history")} className="text-teal-700 underline">{open === "history" ? "Hide history" : "History"}</button>
+        )}
+        {canPhone && !o.releasedAt && (
+          <button onClick={() => setOpen(open === "phone" ? "" : "phone")} className="text-teal-700 underline">Correct phone</button>
+        )}
+      </div>
+      {note && <p className="mt-2 rounded bg-emerald-50 p-2 text-sm text-emerald-900">{note}</p>}
+      {open === "history" && <History orderId={o.orderId} />}
+      {open === "phone" && <CorrectPhone orderId={o.orderId} onDone={(m) => { setNote(m); setOpen(""); }} />}
+    </article>
+  );
+}
+
+function Board({ staff }: { staff: Actor }) {
+  const [orders, setOrders] = useState<BoardOrder[] | null>(null);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
 
@@ -31,7 +186,7 @@ export default function BoardPage() {
     const load = () =>
       fetch("/api/orders", { cache: "no-store" })
         .then(readJson)
-        .then((d) => alive && (d.orders ? (setOrders(d.orders as StaffOrder[]), setError("")) : setError(d.error ?? "Could not load")))
+        .then((d) => alive && (d.orders ? (setOrders(d.orders as BoardOrder[]), setError("")) : setError(d.error || "Could not load")))
         .catch(() => alive && setError("Could not load"));
     load();
     const id = setInterval(load, 10_000); // polling is enough here; no websockets needed
@@ -41,88 +196,35 @@ export default function BoardPage() {
     };
   }, []);
 
-  const stuck = orders?.filter((o) => !o.releasedAt && o.tests.some((t) => t.overdue > 0)).length ?? 0;
-  // All tests finished but nobody has released the report yet: a delay the patient feels too.
-  const isReady = (o: StaffOrder) => !o.releasedAt && o.tests.every((t) => t.stage === "done");
-  const needsSample = (o: StaffOrder) => !o.releasedAt && o.tests.some((t) => t.recollect && t.stage === "registered");
-  const isStuck = (o: StaffOrder) => !o.releasedAt && o.tests.some((t) => t.overdue > 0);
-
-  // What needs a person first: call a patient, unblock a stuck sample, release a finished report.
-  const priority = (o: StaffOrder) => (needsSample(o) ? 0 : isStuck(o) ? 1 : isReady(o) ? 2 : o.releasedAt ? 4 : 3);
-  // A patient on the phone gives their sample ID or the last 4 digits of their number.
+  // A patient on the phone gives their order number, a tube barcode or the last 4 digits of their number.
   const q = query.trim().toUpperCase();
   const shown = (orders ?? [])
-    .filter((o) => !q || o.sampleId.includes(q) || (/^\d{4}$/.test(q) && o.phoneMasked.endsWith(q)))
+    .filter((o) => !q || o.orderId.includes(q) || o.samples.some((s) => s.barcode.includes(q)) || (/^\d{4}$/.test(q) && o.phoneMasked.endsWith(q)))
     .sort((a, b) => priority(a) - priority(b) || b.createdAt.localeCompare(a.createdAt));
-  const recollect = orders?.filter(needsSample).length ?? 0;
-  const ready = orders?.filter(isReady).length ?? 0;
+  const count = (f: (o: StaffOrder) => boolean) => orders?.filter((o) => !o.releasedAt && f(o)).length ?? 0;
 
   return (
-    <Shell title="Desk board">
-      <input
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        placeholder="Search sample ID or last 4 phone digits"
-        className="mb-3 w-full max-w-md rounded-lg border bg-white px-3 py-2"
-      />
-      <p className="mb-4 text-sm text-slate-600">
-        Refreshes every 10 seconds.{" "}
-        {ready > 0 && <strong className="text-teal-800">{ready} report(s) ready to release. </strong>}
-        {recollect > 0 && <strong className="text-red-700">{recollect} patient(s) to call for a new sample. </strong>}
-        {stuck > 0 && <strong className="text-red-700">{stuck} sample(s) stuck somewhere.</strong>}
+    <>
+      <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search order, tube barcode or last 4 phone digits" className="mb-3 w-full max-w-md rounded-lg border bg-white px-3 py-2" />
+      <p className="mb-4 flex flex-wrap gap-x-3 text-sm text-slate-600">
+        <span>Refreshes every 10 seconds.</span>
+        {count(needsSample) > 0 && <strong className="text-red-700">{count(needsSample)} patient(s) to call for a new sample</strong>}
+        {count(flagged) > 0 && <strong className="text-amber-700">{count(flagged)} flagged tube(s) to decide</strong>}
+        {count(isStuck) > 0 && <strong className="text-red-700">{count(isStuck)} order(s) stuck somewhere</strong>}
+        {count(toAuthorise) > 0 && <strong className="text-fuchsia-800">{count(toAuthorise)} waiting for doctor approval</strong>}
+        {count(toRelease) > 0 && <strong className="text-teal-800">{count(toRelease)} with results ready to send</strong>}
       </p>
       {error && <p className="text-red-700">{error}</p>}
       {!orders && !error && <p>Loading…</p>}
-      {orders?.length === 0 && <p className="text-slate-500">No samples yet. Register one first.</p>}
+      {orders?.length === 0 && <p className="text-slate-500">No orders yet. Register one first.</p>}
       <div className="space-y-3">
-        {orders && orders.length > 0 && shown.length === 0 && <p className="text-slate-500">No sample matches “{query}”.</p>}
-        {shown.map((o) => (
-          <article
-            key={o.sampleId}
-            className={`rounded-xl border p-4 ${needsSample(o) ? "border-red-400 bg-red-50" : "bg-white"}`}
-          >
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <div>
-                <span className="font-mono font-semibold">{o.sampleId}</span>
-                <span className="ml-3 text-sm text-slate-500">{o.phoneMasked}</span>
-              </div>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-                {o.releasedAt ? (
-                  <span className="text-emerald-700">Released {formatIST(o.releasedAt)}</span>
-                ) : isReady(o) ? (
-                  <span className="whitespace-nowrap rounded-full bg-teal-700 px-3 py-1 text-white">Ready to release</span>
-                ) : needsSample(o) || !o.reportEta ? (
-                  <span className="whitespace-nowrap rounded-full bg-red-700 px-3 py-1 text-white">Call patient: new sample needed</span>
-                ) : (
-                  <span>Report by <strong>{formatIST(o.reportEta)}</strong></span>
-                )}
-                <a href={`/track/${o.trackingToken}`} target="_blank" className="text-teal-700 underline">patient view</a>
-              </div>
-            </div>
-            <ul className="mt-3 grid gap-2 sm:grid-cols-2">
-              {o.tests.map((t) => (
-                <li key={t.code} className="flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm">
-                  <span>
-                    {t.name}
-                    {t.repeat && t.stage !== "done" && <span className="ml-2 text-xs text-amber-700">repeat</span>}
-                    {t.recollect && t.stage === "registered" && <span className="ml-2 text-xs text-red-700">new sample needed</span>}
-                    {t.history.some((h) => h.note === "scan missed") && (
-                      <span className="ml-2 rounded bg-slate-100 px-1.5 text-xs text-slate-600">
-                        missed:{" "}
-                        {[...new Set(t.history.filter((h) => h.note === "scan missed").map((h) => scanPointFor(h.stage, t.section)))].join(", ")}
-                      </span>
-                    )}
-                  </span>
-                  <span className="flex items-center gap-2">
-                    {t.overdue > 0 && <span className="whitespace-nowrap rounded bg-red-100 px-2 py-0.5 text-xs text-red-800">stuck +{hm(t.overdue)}</span>}
-                    <span className={`whitespace-nowrap rounded px-2 py-0.5 text-xs ${STAGE_COLOR[t.stage]}`}>{STAGE_LABEL[t.stage]}</span>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </article>
-        ))}
+        {orders && orders.length > 0 && shown.length === 0 && <p className="text-slate-500">Nothing matches “{query}”.</p>}
+        {shown.map((o) => <OrderCard key={o.orderId} o={o} staff={staff} />)}
       </div>
-    </Shell>
+    </>
   );
+}
+
+export default function BoardPage() {
+  return <Shell title="Desk board">{(staff) => <Board staff={staff} />}</Shell>;
 }

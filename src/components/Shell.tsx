@@ -1,7 +1,98 @@
-import Link from "next/link";
+"use client";
 
-// Staff pages share a simple header. Patient pages (track, find) don't use it.
-export function Shell({ title, children }: { title: string; children: React.ReactNode }) {
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { flushQueue, postJson, useQueue, useStaff } from "@/lib/client";
+import type { Actor, Role } from "@/lib/stages";
+
+const NAV: { href: string; label: string; roles: Role[] }[] = [
+  { href: "/register", label: "Register", roles: ["desk", "owner"] },
+  { href: "/board", label: "Desk board", roles: ["desk", "owner", "technician", "doctor", "collector"] },
+  { href: "/station", label: "Scan station", roles: ["collector", "desk", "technician"] },
+  { href: "/review", label: "Review & release", roles: ["technician", "doctor", "desk", "owner"] },
+  { href: "/staff", label: "Staff", roles: ["owner"] },
+  { href: "/poster", label: "QR poster", roles: ["desk", "owner"] },
+];
+
+const DEMO = [
+  ["D1", "Front desk", "1111"],
+  ["C1", "Home collection", "2222"],
+  ["T1", "Technician", "3333"],
+  ["R1", "Doctor (pathologist)", "4444"],
+  ["O1", "Owner", "5555"],
+];
+
+function Login({ onDone }: { onDone: (a: Actor) => void }) {
+  const [staffId, setStaffId] = useState("");
+  const [pin, setPin] = useState("");
+  const [error, setError] = useState("");
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    const d = await postJson("/api/auth/login", { staffId, pin });
+    if (!d.ok) return setError(d.error);
+    onDone(d.staff as Actor);
+  }
+  return (
+    <div className="mx-auto max-w-md">
+      <form onSubmit={submit} className="rounded-xl border bg-white p-5">
+        <h2 className="text-lg font-semibold">Staff sign-in</h2>
+        <p className="mt-1 text-sm text-slate-600">Every action is recorded under your name. What you can do depends on your role, checked by the server.</p>
+        <label className="mt-4 block text-sm font-medium">
+          Staff ID
+          <input value={staffId} onChange={(e) => setStaffId(e.target.value)} autoComplete="username" className="mt-1 w-full rounded-lg border px-3 py-2 uppercase" />
+        </label>
+        <label className="mt-3 block text-sm font-medium">
+          PIN
+          <input value={pin} onChange={(e) => setPin(e.target.value)} type="password" inputMode="numeric" autoComplete="current-password" className="mt-1 w-full rounded-lg border px-3 py-2" />
+        </label>
+        {error && <p className="mt-3 rounded-lg bg-red-50 p-2 text-sm text-red-800">{error}</p>}
+        <button className="mt-4 w-full rounded-lg bg-teal-700 px-4 py-2 font-medium text-white">Sign in</button>
+      </form>
+      <div className="mt-4 rounded-xl border border-dashed bg-slate-50 p-4 text-sm">
+        <p className="font-medium">Demo accounts (mocked, for reviewers)</p>
+        <table className="mt-2 w-full">
+          <tbody>
+            {DEMO.map(([id, role, p]) => (
+              <tr key={id}>
+                <td className="py-0.5 font-mono">{id}</td>
+                <td>{role}</td>
+                <td className="font-mono">PIN {p}</td>
+                <td className="text-right">
+                  <button type="button" onClick={() => { setStaffId(id); setPin(p); }} className="text-teal-700 underline">fill</button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+// Staff pages share this header and sign-in gate. Patient pages (track, find) don't use it.
+// The gate is for convenience only; the server checks the role on every request regardless.
+export function Shell({ title, roles, children }: { title: string; roles?: Role[]; children: (staff: Actor) => React.ReactNode }) {
+  const { staff, setStaff } = useStaff();
+  const queue = useQueue();
+
+  // Try to send anything waiting in this device's queue when the connection returns, and every 20 s.
+  useEffect(() => {
+    if (!staff) return;
+    const go = () => void flushQueue();
+    go();
+    window.addEventListener("online", go);
+    const t = setInterval(go, 20_000);
+    return () => {
+      window.removeEventListener("online", go);
+      clearInterval(t);
+    };
+  }, [staff]);
+
+  async function signOut() {
+    await postJson("/api/auth/logout", {});
+    setStaff(null);
+  }
+
   return (
     <div className="mx-auto w-full max-w-5xl px-4 py-6">
       <header className="no-print mb-6 flex flex-wrap items-center justify-between gap-3">
@@ -9,20 +100,35 @@ export function Shell({ title, children }: { title: string; children: React.Reac
           <Link href="/" className="text-sm font-semibold text-teal-700">SwaLab</Link>
           <h1 className="text-2xl font-semibold">{title}</h1>
         </div>
-        <nav className="flex flex-wrap gap-2 text-sm">
-          {[
-            ["/register", "Register"],
-            ["/board", "Desk board"],
-            ["/station", "Scan station"],
-            ["/poster", "QR poster"],
-          ].map(([href, label]) => (
-            <Link key={href} href={href} className="rounded-full border border-slate-300 bg-white px-3 py-1 hover:bg-slate-100">
-              {label}
-            </Link>
-          ))}
-        </nav>
+        {staff && (
+          <div className="flex flex-col items-start gap-2 sm:items-end">
+            <nav className="flex flex-wrap gap-2 text-sm">
+              {NAV.filter((n) => n.roles.includes(staff.role)).map((n) => (
+                <Link key={n.href} href={n.href} className="rounded-full border border-slate-300 bg-white px-3 py-1 hover:bg-slate-100">{n.label}</Link>
+              ))}
+            </nav>
+            <p className="text-xs text-slate-600">
+              Signed in as <span className="font-medium">{staff.name}</span> ·{" "}
+              <button onClick={signOut} className="text-teal-700 underline">Sign out</button>
+            </p>
+          </div>
+        )}
       </header>
-      {children}
+
+      {queue.length > 0 && (
+        <p className="no-print mb-4 rounded-lg bg-amber-100 p-3 text-sm text-amber-900">
+          {queue.length} scan{queue.length === 1 ? "" : "s"} saved on this device, waiting for a connection. They will be sent automatically.{" "}
+          {staff && <button onClick={() => void flushQueue()} className="font-medium underline">Send now</button>}
+          {staff === null && " Sign in to send them."}
+        </p>
+      )}
+
+      {staff === undefined && <p className="text-slate-500">Loading…</p>}
+      {staff === null && <Login onDone={setStaff} />}
+      {staff && roles && !roles.includes(staff.role) && (
+        <p className="rounded-lg bg-slate-100 p-4 text-slate-700">This page isn&apos;t for your role ({staff.role}). Use the links above.</p>
+      )}
+      {staff && (!roles || roles.includes(staff.role)) && children(staff)}
     </div>
   );
 }

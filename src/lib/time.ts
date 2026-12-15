@@ -77,3 +77,10 @@ export function staffFinish(earliest: Date, minutes: number, hours: StaffHours):
   }
   return addMinutes(start, minutes);
 }
+
+/** "Tue, 15 Dec, between 4:00 pm and 5:00 pm" */
+export function formatWindow(w: { from: string; to: string }): string {
+  const day = new Date(w.from).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", weekday: "short", day: "numeric", month: "short" });
+  const t = (d: string) => new Date(d).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" });
+  return `${day}, between ${t(w.from)} and ${t(w.to)}`;
+}

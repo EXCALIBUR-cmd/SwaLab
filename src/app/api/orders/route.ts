@@ -1,72 +1,69 @@
 import { route } from "@/lib/api";
-import { customAlphabet } from "nanoid";
-import { connectDB } from "@/lib/db";
-import { Counter, Order } from "@/lib/models";
+import { requireStaff } from "@/lib/auth";
+import { Counter, LabEvent, Order } from "@/lib/models";
 import { CATALOG, getTest } from "@/lib/catalog";
 import { toDTO } from "@/lib/serialize";
-import { staffView } from "@/lib/views";
+import { reportEta, staffView } from "@/lib/views";
+import { stableWindow } from "@/lib/eta";
 import { registrationMessage } from "@/lib/messages";
+import { newOrder } from "@/lib/workflow";
 
-const token = customAlphabet("abcdefghijkmnpqrstuvwxyz23456789", 16);
+import { newToken } from "@/lib/tokens";
 
-// Front desk registers a sample.
-export const POST = route(async function postHandler(req: Request) {
+// Front desk registers an order: one tube per container type, each with its own barcode.
+export const POST = route(async function register(req: Request) {
+  const actor = await requireStaff(req, ["desk", "owner"]);
+  if (actor instanceof Response) return actor;
   const body = await req.json().catch(() => null);
   const phone = String(body?.phone ?? "").replace(/\D/g, "");
-  const tests: string[] = Array.isArray(body?.tests) ? body.tests : [];
+  const tests: string[] = Array.isArray(body?.tests) ? [...new Set(body.tests as string[])] : [];
   const method = body?.delivery?.method;
   const contact = String(body?.delivery?.contact ?? "").trim();
 
   if (phone.length !== 10) return Response.json({ error: "Enter a 10-digit mobile number." }, { status: 400 });
-  if (tests.length === 0 || !tests.every((c) => CATALOG.some((t) => t.code === c)))
-    return Response.json({ error: "Pick at least one test." }, { status: 400 });
-  if (!["whatsapp", "sms", "email", "collect"].includes(method))
-    return Response.json({ error: "Pick how the patient wants the report." }, { status: 400 });
-  if (method === "email" && !/^\S+@\S+\.\S+$/.test(contact))
-    return Response.json({ error: "Enter a valid email, or pick another delivery option." }, { status: 400 });
+  if (tests.length === 0 || !tests.every((c) => CATALOG.some((t) => t.code === c))) return Response.json({ error: "Pick at least one test." }, { status: 400 });
+  if (!["whatsapp", "sms", "email", "collect"].includes(method)) return Response.json({ error: "Pick how the patient wants the report." }, { status: 400 });
+  if (method === "email" && !/^\S+@\S+\.\S+$/.test(contact)) return Response.json({ error: "Enter a valid email, or pick another delivery option." }, { status: 400 });
 
-  await connectDB();
   const now = new Date();
-  // Same phone, same test, still open from the last 24 hours: probably a double registration
-  // (or a family member). Ask the desk to confirm instead of silently creating a second order.
+  // Same phone, same test, still unfinished from the last 24 hours: probably a double
+  // registration (or a family member). The desk confirms instead of a silent second order.
   if (!body?.confirmDuplicate) {
     const open = await Order.findOne({
       phone,
       releasedAt: null,
       createdAt: { $gte: new Date(now.getTime() - 24 * 3600_000) },
-      tests: { $elemMatch: { code: { $in: tests }, stage: { $ne: "done" } } },
+      tests: { $elemMatch: { code: { $in: tests }, stage: { $ne: "released" } } },
     })
       .sort({ createdAt: -1 })
       .lean();
     if (open) {
-      const same = open.tests.filter((t) => tests.includes(t.code) && t.stage !== "done").map((t) => getTest(t.code).name);
-      return Response.json(
-        {
-          error: "Possible duplicate registration.",
-          duplicate: { sampleId: open.sampleId, tests: same, createdAt: new Date(open.createdAt).toISOString() },
-        },
-        { status: 409 }
-      );
+      const same = open.tests.filter((t) => tests.includes(t.code) && t.stage !== "released").map((t) => getTest(t.code).name);
+      return Response.json({ error: "Possible duplicate registration.", duplicate: { orderId: open.orderId, tests: same, createdAt: new Date(open.createdAt).toISOString() } }, { status: 409 });
     }
   }
 
-  const ist = new Date(now.getTime() + 330 * 60_000); // date in India
-  const day = ist.toISOString().slice(2, 10).replaceAll("-", ""); // "261211" = YYMMDD, so IDs never repeat across years
-  const counter = await Counter.findOneAndUpdate({ _id: day }, { $inc: { seq: 1 } }, { upsert: true, new: true });
-  const sampleId = `LAB-${day}-${String(counter.seq).padStart(4, "0")}`;
+  const ist = new Date(now.getTime() + 330 * 60_000);
+  const day = ist.toISOString().slice(2, 10).replaceAll("-", ""); // YYMMDD in India
+  const counter = await Counter.findOneAndUpdate({ _id: day }, { $inc: { seq: 1 } }, { upsert: true, returnDocument: "after" });
+  const orderId = `LAB-${day}-${String(counter.seq).padStart(4, "0")}`;
+  const state = newOrder(orderId, tests, now.toISOString());
+  const promise = stableWindow(null, reportEta(state, now)!);
 
   const doc = await Order.create({
-    sampleId,
-    trackingToken: token(),
+    orderId,
+    trackingToken: newToken(),
     phone,
     delivery: { method, contact: method === "email" ? contact : method === "collect" ? "" : phone },
-    tests: tests.map((code) => ({ code, stage: "registered", repeat: false, history: [{ stage: "registered", at: now }] })),
+    samples: state.samples,
+    tests: state.tests.map((t) => ({ ...t, history: t.history.map((h) => ({ ...h, by: actor.name })) })),
+    promise,
   });
+  await LabEvent.create({ _id: crypto.randomUUID(), orderId, type: "register", actor, serverTime: now, deviceTime: now, outcome: { ok: true, changed: true, message: `Registered ${tests.join(", ")}` } });
 
   const order = staffView(toDTO(doc.toObject()), now);
   const link = `${new URL(req.url).origin}/track/${order.trackingToken}`;
-  const channel = method === "whatsapp" ? "WhatsApp" : "SMS"; // registration notice goes to the phone either way
-  // Explain a long wait up front, so a 2-day estimate doesn't look like a mistake.
+  const channel = method === "whatsapp" ? "WhatsApp" : "SMS";
   const slowNote = tests
     .map(getTest)
     .filter((t) => t.runMinutes >= 24 * 60)
@@ -75,18 +72,21 @@ export const POST = route(async function postHandler(req: Request) {
   return Response.json({
     order,
     link,
-    notice: { channel, to: order.phoneMasked, text: registrationMessage({ channel, sampleId, testNames: tests.map((c) => getTest(c).patientName), slowNote, link, eta: order.reportEta ?? order.createdAt /* a new order always has an estimate */ }) },
+    notice: { channel, to: order.phoneMasked, text: registrationMessage({ channel, orderId, testNames: tests.map((c) => getTest(c).patientName), slowNote, link, window: promise }) },
   });
 });
 
-// Front-desk board: today's and still-open samples.
-export const GET = route(async function getHandler() {
-  await connectDB();
+// Desk board: open orders and those finished in the last 36 hours, plus refused scans (24 h).
+export const GET = route(async function board(req: Request) {
+  const actor = await requireStaff(req);
+  if (actor instanceof Response) return actor;
   const since = new Date(Date.now() - 36 * 3600_000);
-  const docs = await Order.find({ $or: [{ releasedAt: null }, { releasedAt: { $gte: since } }] })
-    .sort({ createdAt: -1 })
-    .limit(100)
-    .lean();
+  const docs = await Order.find({ $or: [{ releasedAt: null }, { releasedAt: { $gte: since } }] }).sort({ createdAt: -1 }).limit(100).lean();
+  const refused = await LabEvent.aggregate([
+    { $match: { serverTime: { $gte: new Date(Date.now() - 24 * 3600_000) }, "outcome.ok": false } },
+    { $group: { _id: "$orderId", n: { $sum: 1 } } },
+  ]);
+  const refusedBy = Object.fromEntries(refused.map((r) => [r._id, r.n]));
   const now = new Date();
-  return Response.json({ orders: docs.map((d) => staffView(toDTO(d), now)) });
+  return Response.json({ actor, orders: docs.map((d) => ({ ...staffView(toDTO(d), now), refusedScans: refusedBy[d.orderId] ?? 0 })) });
 });

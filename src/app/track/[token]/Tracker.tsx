@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
-import { formatIST, formatStepTime } from "@/lib/time";
+import { formatStepTime, formatWindow } from "@/lib/time";
 import type { PatientOrder } from "@/lib/views";
 import { readJson } from "@/lib/http";
 
@@ -11,6 +11,7 @@ export function Tracker() {
   const { token } = useParams<{ token: string }>();
   const [order, setOrder] = useState<PatientOrder | null>(null);
   const [error, setError] = useState("");
+  const [gone, setGone] = useState(false);
   const [updated, setUpdated] = useState<Date | null>(null);
 
   useEffect(() => {
@@ -24,7 +25,14 @@ export function Tracker() {
             setOrder(data.order as PatientOrder);
             setUpdated(new Date());
             setError("");
-          } else setError(data.error);
+          } else {
+            setError(data.error);
+            if (data.gone) {
+              setGone(true); // revoked or expired: stop polling and hide old details
+              setOrder(null);
+              clearInterval(id);
+            }
+          }
         })
         .catch(() => alive && setError("No connection. We'll keep trying."));
     load();
@@ -35,16 +43,17 @@ export function Tracker() {
     };
   }, [token]);
 
-  if (error && !order) return <main className="mx-auto max-w-md p-6 text-center text-slate-700">{error}</main>;
+  if (gone || (error && !order)) return <main className="mx-auto max-w-md p-6 text-center text-slate-700">{error}</main>;
   if (!order) return <main className="mx-auto max-w-md p-6 text-center text-slate-500">Loading…</main>;
 
   const total = order.tests.length;
   const released = !!order.releasedAt;
+  const waitingSample = order.tests.some((t) => t.recollect);
 
   return (
     <main className="mx-auto max-w-md px-4 py-6">
       <p className="text-sm font-semibold text-teal-700">SwaLab · Report tracking</p>
-      <h1 className="mt-1 font-mono text-lg">{order.sampleId}</h1>
+      <h1 className="mt-1 font-mono text-lg">{order.orderId}</h1>
 
       <section className={`mt-4 rounded-2xl p-5 ${released ? "bg-emerald-600 text-white" : "bg-white shadow-sm"}`}>
         {released ? (
@@ -54,23 +63,28 @@ export function Tracker() {
               {order.delivery.method === "whatsapp" && `Sent on WhatsApp to ${order.delivery.contactMasked}`}
               {order.delivery.method === "sms" && `Download link sent by SMS to ${order.delivery.contactMasked}`}
               {order.delivery.method === "email" && `Sent to ${order.delivery.contactMasked}`}
-              {order.delivery.method === "collect" && "Collect it at the lab counter (8 AM to 8 PM) with your sample ID"}
+              {order.delivery.method === "collect" && "Collect it at the lab counter (7 AM to 9 PM) with your order number"}
             </p>
           </>
-        ) : !order.reportEta ? (
+        ) : !order.window ? (
           <>
-            <p className="text-sm text-slate-500">We need a fresh sample</p>
-            <p className="mt-1 text-lg font-semibold">The lab will contact you to collect it again. We&apos;ll show a new time once it&apos;s taken.</p>
+            <p className="text-sm text-slate-500">{waitingSample ? "We need a fresh sample" : "Your sample is being checked"}</p>
+            <p className="mt-1 text-lg font-semibold">
+              {waitingSample
+                ? "The lab will contact you to collect it again. We'll show a new time once it's taken."
+                : "The lab is checking the condition of a sample. We'll show a time again as soon as that's done."}
+            </p>
           </>
         ) : (
           <>
-            <p className="text-sm text-slate-500">Full report sent to you by</p>
-            <p className="mt-1 text-2xl font-semibold">{formatIST(order.reportEta)}</p>
+            <p className="text-sm text-slate-500">Full report expected</p>
+            <p className="mt-1 text-2xl font-semibold">{formatWindow(order.window)}</p>
+            {order.window.changes > 0 && <p className="mt-1 text-xs text-amber-700">Updated: this is later than we first said. Sorry for the wait.</p>}
             <p className="mt-2 text-sm text-slate-600">
-              {order.doneCount} of {total} test{total > 1 ? "s" : ""} complete
+              {order.releasedCount} of {total} result{total > 1 ? "s" : ""} sent to you
             </p>
             <div className="mt-2 h-2 rounded-full bg-slate-100">
-              <div className="h-2 rounded-full bg-teal-600" style={{ width: `${(order.doneCount / total) * 100}%` }} />
+              <div className="h-2 rounded-full bg-teal-600" style={{ width: `${(order.releasedCount / total) * 100}%` }} />
             </div>
           </>
         )}
@@ -81,10 +95,10 @@ export function Tracker() {
           <li key={t.name} className="rounded-2xl bg-white p-4 shadow-sm">
             <div className="flex items-baseline justify-between gap-2">
               <h2 className="font-semibold">{t.name}</h2>
-              {t.stage === "done" ? (
-                <span className="text-xs font-medium text-emerald-700">Done</span>
+              {t.released ? (
+                <span className="text-xs font-medium text-emerald-700">Sent to you</span>
               ) : (
-                t.eta && <span className="text-right text-xs text-slate-500">Result checked by<br /><strong className="text-slate-700">{formatIST(t.eta)}</strong></span>
+                <span className="text-xs text-slate-500">In progress</span>
               )}
             </div>
             <p className={`mt-1 text-sm ${t.recollect ? "text-red-700" : "text-slate-600"}`}>{t.message}</p>

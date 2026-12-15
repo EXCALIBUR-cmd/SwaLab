@@ -1,10 +1,12 @@
 import Link from "next/link";
 
 const cards = [
-  { href: "/register", who: "Front desk", title: "Register a sample", text: "Pick tests and delivery. The patient gets a tracking link at once." },
-  { href: "/board", who: "Front desk / owner", title: "Desk board", text: "Every open sample, its estimate, and where anything is stuck." },
-  { href: "/station", who: "Lab staff", title: "Scan station", text: "Scan a label to move it to the next stage. Check results, release reports." },
-  { href: "/poster", who: "Waiting room", title: "QR poster", text: "Patients scan it, enter sample ID + last 4 phone digits." },
+  { href: "/register", who: "Front desk", title: "Register an order", text: "Pick tests and delivery. One label per tube; the patient gets a tracking link at once." },
+  { href: "/board", who: "Everyone", title: "Desk board", text: "Every open order, what needs a person first, and the full history of each one." },
+  { href: "/station", who: "Collection & lab staff", title: "Scan station", text: "Scan tubes as they move. Works offline: scans wait on the device and sync later." },
+  { href: "/review", who: "Technician / doctor / desk", title: "Review & release", text: "Verify, approve and send each result. Every sign-off is tied to the result version it saw." },
+  { href: "/poster", who: "Waiting room", title: "QR poster", text: "Patients scan it, enter their order number + last 4 phone digits." },
+  { href: "/staff", who: "Owner", title: "Staff", text: "Switch an account off when someone leaves; it stops working on their next action." },
 ];
 
 export default function Home() {
@@ -16,7 +18,10 @@ export default function Home() {
         We can&apos;t make tests run faster. This makes the wait visible and honest: every test is scanned as it
         moves, the estimate is worked out from where it really is, and patients can check progress themselves.
       </p>
-      <p className="mt-2 text-xs text-slate-500">All patients, phone numbers and test timings here are mocked. No messages are actually sent.</p>
+      <p className="mt-2 text-xs text-slate-500">
+        All patients, phone numbers, staff PINs and test timings here are mocked. No messages are actually sent. Demo staff
+        sign-ins are listed on the sign-in screen.
+      </p>
       <div className="mt-8 grid gap-4 sm:grid-cols-2">
         {cards.map((c) => (
           <Link key={c.href} href={c.href} className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm hover:border-teal-400">

@@ -1,20 +1,30 @@
 import { route } from "@/lib/api";
 import { connectDB } from "@/lib/db";
 import { Order } from "@/lib/models";
+import { clientIp, isBlocked as blocked, recordFailure as fail } from "@/lib/ratelimit";
 
-// QR poster lookup: sample ID alone is guessable (IDs run in order), so we also
-// ask for the last 4 digits of the registered phone. The error never says which part was wrong.
-export const POST = route(async function postHandler(req: Request) {
+// QR poster lookup: order numbers run in sequence, so we also ask for the last 4 digits of the
+// registered phone. Only 10,000 possibilities, so failures are limited: 5 per 15 minutes per
+// device (IP) and per order number. The error never says which part was wrong.
+export const POST = route(async function find(req: Request) {
   const body = await req.json().catch(() => null);
-  const sampleId = String(body?.sampleId ?? "").trim().toUpperCase();
+  const orderId = String(body?.orderId ?? body?.sampleId ?? "").trim().toUpperCase().replace(/-[A-Z]\d*$/, "");
   const last4 = String(body?.last4 ?? "").replace(/\D/g, "");
-  const fail = Response.json(
-    { error: "We couldn't find that sample. Check the ID in your SMS, or ask at the front desk." },
-    { status: 404 }
-  );
-  if (!sampleId || last4.length !== 4) return fail;
+  const ip = clientIp(req);
+  const tooMany = Response.json({ error: "Too many tries. Please wait 15 minutes, or ask at the front desk." }, { status: 429 });
+  const notFound = Response.json({ error: "We couldn't find that order. Check the number in your message, or ask at the front desk." }, { status: 404 });
+
   await connectDB();
-  const doc = await Order.findOne({ sampleId }).lean();
-  if (!doc || !doc.phone.endsWith(last4)) return fail;
+  if ((await blocked(`ip:${ip}`)) || (orderId && (await blocked(`order:${orderId}`)))) return tooMany;
+  if (!orderId || last4.length !== 4) return notFound;
+
+  const doc = await Order.findOne({ orderId }).lean();
+  if (!doc || !doc.phone.endsWith(last4)) {
+    const overIp = await fail(`ip:${ip}`);
+    const overOrder = await fail(`order:${orderId}`);
+    return overIp || overOrder ? tooMany : notFound;
+  }
+  if (doc.tokenExpiresAt && new Date(doc.tokenExpiresAt).getTime() < Date.now())
+    return Response.json({ error: "This order's tracking has expired. Please contact the lab for a copy of your report." }, { status: 410 });
   return Response.json({ token: doc.trackingToken });
 });

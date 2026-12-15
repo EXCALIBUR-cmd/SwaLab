@@ -3,11 +3,21 @@
 
 export type Section = "Haematology" | "Biochemistry" | "Hormones" | "Microbiology";
 
+// The physical container a test needs. Tests that share a container type share one tube,
+// so a health package of blood + urine gets one barcode per container, not one per order.
+export type Container = "EDTA" | "Serum" | "Urine";
+export const CONTAINER_LABEL: Record<Container, string> = {
+  EDTA: "EDTA tube (purple cap)",
+  Serum: "Serum tube (yellow cap)",
+  Urine: "Urine container",
+};
+
 export type CatalogTest = {
   code: string;
   name: string; // shown to staff
   patientName: string; // plain words shown to patients
   section: Section;
+  container: Container;
   mode: "continuous" | "batch";
   runMinutes: number; // time on the analyser / incubation
   batchTimes?: string[]; // "HH:MM" lab-local, only for batch tests
@@ -15,11 +25,11 @@ export type CatalogTest = {
 };
 
 export const CATALOG: CatalogTest[] = [
-  { code: "CBC", name: "Complete Blood Count (CBC)", patientName: "Blood count", section: "Haematology", mode: "continuous", runMinutes: 60, doctorReview: false },
-  { code: "LIPID", name: "Lipid Profile", patientName: "Cholesterol (lipid) test", section: "Biochemistry", mode: "continuous", runMinutes: 120, doctorReview: false },
-  { code: "TSH", name: "Thyroid Profile (T3, T4, TSH)", patientName: "Thyroid test", section: "Hormones", mode: "batch", runMinutes: 120, batchTimes: ["14:00", "20:00"], doctorReview: false },
-  { code: "HBA1C", name: "HbA1c", patientName: "3-month sugar (HbA1c)", section: "Biochemistry", mode: "batch", runMinutes: 90, batchTimes: ["11:00"], doctorReview: false },
-  { code: "URINE_CS", name: "Urine Culture & Sensitivity", patientName: "Urine infection test (culture)", section: "Microbiology", mode: "continuous", runMinutes: 48 * 60, doctorReview: true },
+  { code: "CBC", name: "Complete Blood Count (CBC)", patientName: "Blood count", section: "Haematology", container: "EDTA", mode: "continuous", runMinutes: 60, doctorReview: false },
+  { code: "LIPID", name: "Lipid Profile", patientName: "Cholesterol (lipid) test", section: "Biochemistry", container: "Serum", mode: "continuous", runMinutes: 120, doctorReview: false },
+  { code: "TSH", name: "Thyroid Profile (T3, T4, TSH)", patientName: "Thyroid test", section: "Hormones", container: "Serum", mode: "batch", runMinutes: 120, batchTimes: ["14:00", "20:00"], doctorReview: false },
+  { code: "HBA1C", name: "HbA1c", patientName: "3-month sugar (HbA1c)", section: "Biochemistry", container: "EDTA", mode: "batch", runMinutes: 90, batchTimes: ["11:00"], doctorReview: false },
+  { code: "URINE_CS", name: "Urine Culture & Sensitivity", patientName: "Urine infection test (culture)", section: "Microbiology", container: "Urine", mode: "continuous", runMinutes: 48 * 60, doctorReview: true },
 ];
 
 export const SECTIONS: Section[] = ["Haematology", "Biochemistry", "Hormones", "Microbiology"];
@@ -30,13 +40,20 @@ export function getTest(code: string): CatalogTest {
   return t;
 }
 
+// Lab policy. Partial release: a finished, authorised test can be sent before the rest of the order.
+export const LAB_POLICY = { partialRelease: true, linkDaysAfterRelease: 30 };
+
 // Fixed assumptions used by the estimate (also mocked, documented in the README).
 export const ASSUME = {
   collectMinutes: 15, // registered -> sample taken at the counter
   toLabMinutes: 45, // collected -> received at the lab bench
   queueMinutes: 30, // received -> loaded on a continuous analyser
   checkMinutes: 30, // result out -> technician check done
-  doctorMinutes: 60, // extra wait when any test needs a doctor's review
+  authoriseMinutes: 30, // routine doctor sign-off of a verified result
+  doctorMinutes: 60, // longer review for tests flagged doctorReview (e.g. cultures)
   releaseMinutes: 30, // all checks done -> report released
   hours: { weekday: ["07:00", "21:00"], sunday: ["07:00", "13:00"] } as const,
 };
+
+/** Reasons a tube can be flagged or declared unusable (the picker on the problem-tube station). */
+export const TUBE_PROBLEMS = ["Clotted", "Haemolysed", "Leaked", "Wrong tube type", "Too warm or too late in transit", "Not enough sample", "Label damaged"];

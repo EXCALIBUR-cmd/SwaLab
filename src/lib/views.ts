@@ -1,64 +1,84 @@
-import { getTest } from "./catalog";
-import { overdueMinutes, patientMessage, reportReadyAt, testReadyAt, waitingForNewSample } from "./eta";
-import { STAGES, STAGE_LABEL, stageIndex, type OrderDTO, type TestState } from "./stages";
+import { CONTAINER_LABEL, getTest } from "./catalog";
+import { overdueMinutes, patientMessage, reportReadyAt, testReadyAt, testReleaseAt, waitingForNewSample } from "./eta";
+import { STAGES, STAGE_LABEL, stageIndex, type OrderDTO, type OrderState, type Stage, type TestState } from "./stages";
 
-// No report time while any test is waiting for a fresh sample: we can't honestly promise one.
-function reportEta(o: OrderDTO, now: Date): string | null {
-  if (!o.releasedAt && o.tests.some(waitingForNewSample)) return null;
-  return reportReadyAt(o.tests, now, o.releasedAt).toISOString();
+// No report time while any test is waiting for a fresh sample or sits on a flagged tube:
+// it depends on the patient or on a decision, so we don't invent one.
+export function reportEta(o: OrderState, now: Date): Date | null {
+  if (o.releasedAt) return new Date(o.releasedAt);
+  const blocked = o.tests.some((t) => waitingForNewSample(t) || o.samples.find((s) => s.barcode === t.barcode)?.status === "flagged");
+  return blocked ? null : reportReadyAt(o.tests, now, null);
 }
 
-// Staff view: everything in the DTO plus fresh estimates.
+// Staff view: everything, plus fresh estimates and where each test is stuck.
 export function staffView(o: OrderDTO, now = new Date()) {
+  const eta = reportEta(o, now);
   return {
     ...o,
-    reportEta: reportEta(o, now),
+    reportEta: eta ? eta.toISOString() : null,
+    samples: o.samples.map((s) => ({ ...s, containerLabel: CONTAINER_LABEL[s.container] })),
     tests: o.tests.map((t) => ({
       ...t,
       name: getTest(t.code).name,
       section: getTest(t.code).section,
       eta: waitingForNewSample(t) ? null : testReadyAt(t, now).toISOString(),
+      releaseEta: waitingForNewSample(t) ? null : testReleaseAt(t, now).toISOString(),
       overdue: overdueMinutes(t, now),
     })),
   };
 }
 export type StaffOrder = ReturnType<typeof staffView>;
 
-// Parcel-style timeline for one test: each step with the time it happened (latest pass,
-// so a repeat shows the re-run). Internal notes are not passed on; a step that was filled
-// in after a missed scan shows as done but without a time, since we don't know when it happened.
+export const PATIENT_STEP: Record<Stage, string> = {
+  registered: "Registered",
+  collected: "Sample collected",
+  in_lab: "Reached the lab",
+  testing: "Being tested",
+  result_ready: "Result being checked",
+  verified: "Waiting for doctor's approval",
+  authorised: "Approved by the doctor",
+  released: "Sent to you",
+};
+
+// Parcel-style timeline for one test: each step with the time it happened (latest pass, so a
+// repeat shows the re-run). Staff names and internal notes stay out; a step filled in after a
+// missed scan shows as done but without a time, because we don't know when it really happened.
 function patientSteps(t: TestState) {
   const current = stageIndex(t.stage);
   return STAGES.map((stage, i) => {
     const entry = [...t.history].reverse().find((h) => h.stage === stage);
-    const reached = i <= current;
     return {
-      label: STAGE_LABEL[stage],
-      state: i < current || t.stage === "done" ? "done" : i === current ? "current" : "todo",
-      at: reached && entry && entry.note !== "scan missed" ? entry.at : null,
+      label: PATIENT_STEP[stage],
+      state: i < current || t.stage === "released" ? "done" : i === current ? "current" : "todo",
+      at: i <= current && entry && entry.note !== "scan missed" ? entry.at : null,
     };
   });
 }
 
-// Patient view: no phone number, no token, plain-language names and messages only.
+// Patient view: no phone number, token, barcodes or staff names; plain words; progress only.
 export function patientView(o: OrderDTO, now = new Date()) {
   return {
-    sampleId: o.sampleId,
+    orderId: o.orderId,
     createdAt: o.createdAt,
     releasedAt: o.releasedAt,
     delivery: o.delivery,
-    reportEta: reportEta(o, now),
-    doneCount: o.tests.filter((t) => t.stage === "done").length,
-    tests: o.tests.map((t) => ({
-      name: getTest(t.code).patientName,
-      stage: t.stage,
-      repeat: t.repeat,
-      recollect: waitingForNewSample(t),
-      message: patientMessage(t),
-      eta: waitingForNewSample(t) ? null : testReadyAt(t, now).toISOString(),
-      late: !waitingForNewSample(t) && overdueMinutes(t, now) > 0,
-      steps: patientSteps(t),
-    })),
+    window: o.releasedAt ? null : o.promise, // the stable 1-hour window (null = no honest estimate)
+    releasedCount: o.tests.filter((t) => t.stage === "released").length,
+    tests: o.tests.map((t) => {
+      const tube = o.samples.find((s) => s.barcode === t.barcode);
+      const blocked = waitingForNewSample(t) || tube?.status === "flagged";
+      return {
+        name: getTest(t.code).patientName,
+        stage: t.stage,
+        released: t.stage === "released",
+        recollect: waitingForNewSample(t),
+        message: patientMessage(t, tube),
+        late: !blocked && overdueMinutes(t, now) > 0,
+        steps: patientSteps(t),
+      };
+    }),
   };
 }
 export type PatientOrder = ReturnType<typeof patientView>;
+
+export { STAGE_LABEL };

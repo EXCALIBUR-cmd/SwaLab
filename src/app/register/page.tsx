@@ -4,14 +4,19 @@ import { useState } from "react";
 import Barcode from "react-barcode";
 import { Shell } from "@/components/Shell";
 import { CATALOG } from "@/lib/catalog";
-import { formatIST } from "@/lib/time";
+import { formatIST, formatWindow } from "@/lib/time";
 import type { DeliveryMethod } from "@/lib/stages";
 import { readJson } from "@/lib/http";
 
-type Duplicate = { sampleId: string; tests: string[]; createdAt: string };
+type Duplicate = { orderId: string; tests: string[]; createdAt: string };
 
 type Result = {
-  order: { sampleId: string; reportEta: string; tests: { name: string; eta: string }[] };
+  order: {
+    orderId: string;
+    promise: { from: string; to: string } | null;
+    samples: { barcode: string; containerLabel: string }[];
+    tests: { name: string; barcode: string; releaseEta: string | null }[];
+  };
   link: string;
   notice: { channel: string; to: string; text: string };
 };
@@ -23,7 +28,7 @@ const DELIVERY: { value: DeliveryMethod; label: string }[] = [
   { value: "collect", label: "Collect at lab" },
 ];
 
-export default function RegisterPage() {
+function RegisterForm() {
   const [phone, setPhone] = useState("");
   const [tests, setTests] = useState<string[]>([]);
   const [method, setMethod] = useState<DeliveryMethod>("whatsapp");
@@ -60,47 +65,57 @@ export default function RegisterPage() {
 
   if (result) {
     return (
-      <Shell title="Sample registered">
-        <div className="grid gap-6 md:grid-cols-2">
-          <section className="rounded-xl border bg-white p-5">
-            <h2 className="font-semibold">Print this label</h2>
-            {/* Bar width 1.3 keeps the label inside a phone screen; still easy to scan when printed. */}
-            <div className="mt-3 inline-block max-w-full overflow-x-auto rounded border border-dashed p-3">
-              <Barcode value={result.order.sampleId} width={1.3} height={50} fontSize={14} />
-            </div>
-            <ul className="mt-4 space-y-1 text-sm">
-              {result.order.tests.map((t) => (
-                <li key={t.name} className="flex justify-between gap-4">
-                  <span>{t.name}</span>
-                  <span className="shrink-0 text-right text-slate-500">{formatIST(t.eta)}</span>
-                </li>
-              ))}
-            </ul>
+      <div className="grid gap-6 md:grid-cols-2">
+        <section className="rounded-xl border bg-white p-5">
+          <h2 className="font-semibold">Order {result.order.orderId}: print one label per tube</h2>
+          <p className="mt-1 text-xs text-slate-500">Each tube type gets its own barcode, so a bad tube can be replaced without touching the others.</p>
+          <div className="mt-3 space-y-3">
+            {result.order.samples.map((s) => (
+              <div key={s.barcode} className="rounded border border-dashed p-3">
+                <p className="text-xs font-medium text-slate-600">{s.containerLabel}</p>
+                {/* Bar width 1.1 keeps the label inside a phone screen; still easy to scan when printed. */}
+                <div className="max-w-full overflow-x-auto">
+                  <Barcode value={s.barcode} width={1.1} height={44} fontSize={13} />
+                </div>
+                <p className="text-xs text-slate-500">
+                  {result.order.tests.filter((t) => t.barcode === s.barcode).map((t) => t.name).join(", ")}
+                </p>
+              </div>
+            ))}
+          </div>
+          <ul className="mt-4 space-y-1 text-sm">
+            {result.order.tests.map((t) => (
+              <li key={t.name} className="flex justify-between gap-4">
+                <span>{t.name}</span>
+                <span className="shrink-0 text-right text-slate-500">{t.releaseEta ? formatIST(t.releaseEta) : "-"}</span>
+              </li>
+            ))}
+          </ul>
+          {result.order.promise && (
             <p className="mt-3 text-sm">
-              Full report expected: <strong>{formatIST(result.order.reportEta)}</strong>
+              Patient is told: <strong>{formatWindow(result.order.promise)}</strong>
             </p>
-            <div className="mt-5 flex flex-wrap gap-2">
-              <a href={result.link} target="_blank" className="whitespace-nowrap rounded-lg bg-teal-700 px-4 py-2 text-sm text-white">Open tracking page</a>
-              <button onClick={reset} className="whitespace-nowrap rounded-lg border px-4 py-2 text-sm">Register next</button>
-            </div>
-          </section>
+          )}
+          <div className="mt-5 flex flex-wrap gap-2">
+            <a href={result.link} target="_blank" className="whitespace-nowrap rounded-lg bg-teal-700 px-4 py-2 text-sm text-white">Open tracking page</a>
+            <button onClick={reset} className="whitespace-nowrap rounded-lg border px-4 py-2 text-sm">Register next</button>
+          </div>
+        </section>
 
-          <section>
-            <p className="mb-2 text-sm text-slate-500">
-              Message the patient receives now ({result.notice.channel} to {result.notice.to}). <em>Mocked, not actually sent.</em>
-            </p>
-            <div className="mx-auto max-w-xs rounded-[2rem] border-8 border-slate-800 bg-slate-100 p-4 shadow-lg">
-              <p className="text-center text-xs text-slate-500">{result.notice.channel}</p>
-              <div className="mt-3 whitespace-pre-line break-words rounded-2xl rounded-tl-none bg-white p-3 text-sm shadow [overflow-wrap:anywhere]">{result.notice.text}</div>
-            </div>
-          </section>
-        </div>
-      </Shell>
+        <section>
+          <p className="mb-2 text-sm text-slate-500">
+            Message the patient receives now ({result.notice.channel} to {result.notice.to}). <em>Mocked, not actually sent.</em>
+          </p>
+          <div className="mx-auto max-w-xs rounded-[2rem] border-8 border-slate-800 bg-slate-100 p-4 shadow-lg">
+            <p className="text-center text-xs text-slate-500">{result.notice.channel}</p>
+            <div className="mt-3 whitespace-pre-line break-words rounded-2xl rounded-tl-none bg-white p-3 text-sm shadow [overflow-wrap:anywhere]">{result.notice.text}</div>
+          </div>
+        </section>
+      </div>
     );
   }
 
   return (
-    <Shell title="Register a sample">
       <form onSubmit={submit} className="max-w-xl space-y-6 rounded-xl border bg-white p-5">
         <label className="block">
           <span className="text-sm font-medium">Patient mobile number</span>
@@ -167,14 +182,14 @@ export default function RegisterPage() {
         {error && <p className="rounded-lg bg-red-50 p-2 text-sm text-red-700">{error}</p>}
         {dup && (
           <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm">
-            <p className="font-medium text-amber-900">This number already has an open sample</p>
+            <p className="font-medium text-amber-900">This number already has an open order</p>
             <p className="mt-1 text-amber-900">
-              <span className="font-mono">{dup.sampleId}</span> ({dup.tests.join(", ")}), registered {formatIST(dup.createdAt)}.
+              <span className="font-mono">{dup.orderId}</span> ({dup.tests.join(", ")}), registered {formatIST(dup.createdAt)}.
               Is this the same visit, or a family member using the same number?
             </p>
             <div className="mt-3 flex flex-wrap gap-2">
               <button type="button" onClick={() => submit(undefined, true)} className="rounded-lg bg-amber-600 px-3 py-1.5 text-white">
-                Register anyway (new sample)
+                Register anyway (new order)
               </button>
               <button type="button" onClick={() => setDup(null)} className="rounded-lg border px-3 py-1.5">
                 Cancel
@@ -186,6 +201,9 @@ export default function RegisterPage() {
           {busy ? "Registering…" : "Register and send link"}
         </button>
       </form>
-    </Shell>
   );
+}
+
+export default function RegisterPage() {
+  return <Shell title="Register an order" roles={["desk", "owner"]}>{() => <RegisterForm />}</Shell>;
 }
