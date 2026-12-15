@@ -36,7 +36,9 @@ async function readLab(now: Date): Promise<LabConditions> {
     }).lean(),
     // Tubes at the lab and not yet on an analyser, per test: the queue in front of the next tube.
     Order.aggregate<{ _id: string; n: number }>([
-      { $match: { releasedAt: null, "tests.stage": "in_lab" } },
+      // Only recent orders: an abandoned order (patient never came back) must not count as a tube
+      // waiting at the analyser for ever.
+      { $match: { releasedAt: null, "tests.stage": "in_lab", createdAt: { $gte: new Date(now.getTime() - 3 * 86_400_000) } } },
       { $unwind: "$tests" },
       { $match: { "tests.stage": "in_lab" } },
       { $group: { _id: "$tests.code", n: { $sum: 1 } } },
