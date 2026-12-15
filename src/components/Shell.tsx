@@ -8,11 +8,19 @@ import type { Actor, Role } from "@/lib/stages";
 const NAV: { href: string; label: string; roles: Role[] }[] = [
   { href: "/register", label: "Register", roles: ["desk", "owner"] },
   { href: "/board", label: "Desk board", roles: ["desk", "owner", "technician", "doctor", "collector"] },
-  { href: "/station", label: "Scan station", roles: ["collector", "desk", "technician"] },
+  { href: "/station", label: "Scan station", roles: ["collector", "desk", "technician", "doctor"] },
   { href: "/review", label: "Review & release", roles: ["technician", "doctor", "desk", "owner"] },
   { href: "/staff", label: "Staff", roles: ["owner"] },
   { href: "/poster", label: "QR poster", roles: ["desk", "owner"] },
 ];
+
+const ROLE_NAME: Record<Role, string> = {
+  desk: "front desk",
+  collector: "home collection",
+  technician: "technician",
+  doctor: "doctor",
+  owner: "owner",
+};
 
 const DEMO = [
   ["D1", "Front desk", "1111"],
@@ -109,7 +117,7 @@ export function Shell({ title, roles, children }: { title: string; roles?: Role[
             </nav>
             <p className="text-xs text-slate-600">
               Signed in as <span className="font-medium">{staff.name}</span> ·{" "}
-              <button onClick={signOut} className="text-teal-700 underline">Sign out</button>
+              <button onClick={signOut} className="text-teal-700 underline">Switch user / sign out</button>
             </p>
           </div>
         )}
@@ -126,7 +134,11 @@ export function Shell({ title, roles, children }: { title: string; roles?: Role[
       {staff === undefined && <p className="text-slate-500">Loading…</p>}
       {staff === null && <Login onDone={setStaff} />}
       {staff && roles && !roles.includes(staff.role) && (
-        <p className="rounded-lg bg-slate-100 p-4 text-slate-700">This page isn&apos;t for your role ({staff.role}). Use the links above.</p>
+        <div className="max-w-xl rounded-xl border bg-white p-5">
+          <p className="font-medium">You are signed in as {staff.name}. This page is for: {roles.map((r) => ROLE_NAME[r]).join(", ")}.</p>
+          <p className="mt-1 text-sm text-slate-600">Each person only sees the screens for their job, and the server checks this again on every action.</p>
+          <button onClick={signOut} className="mt-4 rounded-lg bg-teal-700 px-4 py-2 text-white">Switch user</button>
+        </div>
       )}
       {staff && (!roles || roles.includes(staff.role)) && children(staff)}
     </div>
