@@ -2,7 +2,9 @@ import mongoose from "mongoose";
 import { route } from "@/lib/api";
 import { requireStaff } from "@/lib/auth";
 import { LAB_POLICY, SECTIONS, type Section } from "@/lib/catalog";
-import { LabEvent as LabEventModel, Order } from "@/lib/models";
+import { LabEvent as LabEventModel, Order, Staff } from "@/lib/models";
+import { needsPin, pinMatches } from "@/lib/pin";
+import { isBlocked, recordFailure } from "@/lib/ratelimit";
 import { toState } from "@/lib/serialize";
 import { maskEmail, maskPhone } from "@/lib/mask";
 import { applyEvent, orderIdOf, PERMISSIONS, type EventType, type LabEvent, type Outcome } from "@/lib/workflow";
@@ -49,6 +51,25 @@ export const POST = route(async function handle(req: Request) {
   };
 
   const now = new Date();
+
+  // Approve / send / correct: the person types their PIN again for this action. A wrong PIN counts
+  // toward the same lock as sign-in, and the attempt is logged (never the PIN itself). It is logged
+  // under a new id, so the same action with the right PIN still goes through.
+  if (needsPin(type)) {
+    const refuse = async (message: string, status: number) => {
+      await LabEventModel.create({
+        _id: crypto.randomUUID(), orderId, type, testCode: ev.testCode, reason: "PIN check failed", actor,
+        deviceTime: now, serverTime: now, outcome: { ok: false, changed: false, message },
+      });
+      return Response.json({ ok: false, changed: false, message, pinRequired: true }, { status });
+    };
+    if (await isBlocked(`login:${actor.staffId}`)) return refuse("Too many wrong PINs. Wait 15 minutes.", 429);
+    const staff = await Staff.findById(actor.staffId).lean();
+    if (!staff || !pinMatches(actor.staffId, String(body?.pin ?? ""), staff.pinHash)) {
+      await recordFailure(`login:${actor.staffId}`);
+      return refuse("Wrong PIN. Approving, sending and correcting results need your own PIN.", 403);
+    }
+  }
 
   let reply: (Outcome & { duplicate?: boolean }) | null = null;
   const session = await mongoose.startSession();

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { flushQueue, postJson, useQueue, useStaff } from "@/lib/client";
 import type { Actor, Role } from "@/lib/stages";
+import { IDLE_MINUTES, idleSignOut } from "@/lib/session";
 
 const NAV: { href: string; label: string; roles: Role[] }[] = [
   { href: "/register", label: "Register", roles: ["desk", "owner"] },
@@ -97,10 +98,32 @@ export function Shell({ title, roles, children }: { title: string; roles?: Role[
     };
   }, [staff]);
 
+  const [idleNote, setIdleNote] = useState(false);
   async function signOut() {
     await postJson("/api/auth/logout", {});
     setStaff(null);
   }
+
+  // Shared lab PCs: sign out after IDLE_MINUTES with no keyboard, mouse or touch (a barcode
+  // scanner types, so scanning counts as activity). Queued offline scans are kept.
+  useEffect(() => {
+    if (!staff || !idleSignOut(staff.role)) return;
+    let last = Date.now();
+    const seen = () => (last = Date.now());
+    const events = ["keydown", "pointerdown", "pointermove", "touchstart", "scroll"];
+    events.forEach((e) => window.addEventListener(e, seen, { passive: true }));
+    const t = setInterval(async () => {
+      if (Date.now() - last < IDLE_MINUTES * 60_000) return;
+      clearInterval(t);
+      await postJson("/api/auth/logout", {});
+      setStaff(null);
+      setIdleNote(true);
+    }, 20_000);
+    return () => {
+      events.forEach((e) => window.removeEventListener(e, seen));
+      clearInterval(t);
+    };
+  }, [staff, setStaff]);
 
   return (
     <div className="mx-auto w-full max-w-5xl px-4 py-6">
@@ -147,7 +170,10 @@ export function Shell({ title, roles, children }: { title: string; roles?: Role[
       )}
 
       {staff === undefined && <p className="text-slate-500">Loading…</p>}
-      {staff === null && <Login onDone={setStaff} />}
+      {staff === null && idleNote && (
+        <p className="mx-auto mb-4 max-w-md rounded-lg bg-slate-100 p-3 text-sm text-slate-700">You were signed out after {IDLE_MINUTES} minutes without activity, so nobody else can use your account on this computer.</p>
+      )}
+      {staff === null && <Login onDone={(a) => { setIdleNote(false); setStaff(a); }} />}
       {staff && roles && !roles.includes(staff.role) && (
         <div className="max-w-xl rounded-xl border bg-white p-5">
           <p className="font-medium">You are signed in as {staff.name}. This page is for: {roles.map((r) => ROLE_NAME[r]).join(", ")}.</p>

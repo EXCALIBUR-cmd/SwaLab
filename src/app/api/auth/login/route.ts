@@ -1,5 +1,6 @@
 import { route } from "@/lib/api";
-import { ensureDemoStaff, hashPin, sessionCookie } from "@/lib/auth";
+import { ensureDemoStaff, sessionCookie } from "@/lib/auth";
+import { pinMatches } from "@/lib/pin";
 import { Staff } from "@/lib/models";
 import { clientIp, isBlocked, recordFailure } from "@/lib/ratelimit";
 
@@ -14,7 +15,7 @@ export const POST = route(async function login(req: Request) {
   const tooMany = Response.json({ ok: false, error: "Too many wrong tries. Wait 15 minutes or ask the owner." }, { status: 429 });
   if ((await isBlocked(`login-ip:${clientIp(req)}`)) || (await isBlocked(`login:${staffId}`))) return tooMany;
   const s = await Staff.findById(staffId).lean();
-  if (!s || !s.active || s.pinHash !== hashPin(staffId, pin)) {
+  if (!s || !s.active || !pinMatches(staffId, pin, s.pinHash)) {
     const over = [await recordFailure(`login-ip:${clientIp(req)}`), await recordFailure(`login:${staffId}`)].some(Boolean);
     if (over) return tooMany;
     return Response.json({ ok: false, error: "Staff ID or PIN is wrong, or the account is switched off." }, { status: 401 });

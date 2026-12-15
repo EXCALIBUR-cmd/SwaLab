@@ -1,4 +1,5 @@
-import { createHash, createHmac, scryptSync, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { hashPin } from "./pin";
 import { connectDB } from "./db";
 import { Staff } from "./models";
 import type { Actor, Role } from "./stages";
@@ -14,9 +15,7 @@ function secret(): string {
   return process.env.SESSION_SECRET || createHash("sha256").update(`swalab-session:${process.env.MONGODB_URI ?? ""}`).digest("hex");
 }
 
-export function hashPin(staffId: string, pin: string): string {
-  return scryptSync(pin, `swalab:${staffId}`, 32).toString("hex");
-}
+export { hashPin };
 
 function sign(payload: string): string {
   return createHmac("sha256", secret()).update(payload).digest("base64url");
