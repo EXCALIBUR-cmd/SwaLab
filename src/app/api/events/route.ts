@@ -80,6 +80,13 @@ export const POST = route(async function handle(req: Request) {
       );
       reply = outcome;
     });
+  } catch (err) {
+    // The same event arriving twice at the very same moment: both copies try to store the same
+    // event id and the database rejects the second (duplicate key). Answer it like any other repeat.
+    const code = (err as { code?: number; errorResponse?: { code?: number } })?.code ?? (err as { errorResponse?: { code?: number } })?.errorResponse?.code;
+    if (code !== 11000) throw err;
+    const seen = await LabEventModel.findById(eventId).lean();
+    reply = { ok: !!seen?.outcome?.ok, changed: false, message: seen?.outcome?.message ?? "Already recorded.", duplicate: true };
   } finally {
     await session.endSession();
   }
