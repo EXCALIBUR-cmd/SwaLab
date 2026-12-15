@@ -83,7 +83,13 @@ export const GET = route(async function board(req: Request) {
   const actor = await requireStaff(req);
   if (actor instanceof Response) return actor;
   const since = new Date(Date.now() - 36 * 3600_000);
-  const docs = await Order.find({ $or: [{ releasedAt: null }, { releasedAt: { $gte: since } }] }).sort({ createdAt: -1 }).limit(100).lean();
+  // Every open order, however old (the oldest are often the stuck ones), plus recently finished ones.
+  // A single "latest 100" list would silently drop old open orders on a busy day.
+  const [open, done] = await Promise.all([
+    Order.find({ releasedAt: null }).sort({ createdAt: 1 }).limit(1000).lean(),
+    Order.find({ releasedAt: { $gte: since } }).sort({ releasedAt: -1 }).limit(100).lean(),
+  ]);
+  const docs = [...open, ...done];
   const refused = await LabEvent.aggregate([
     { $match: { serverTime: { $gte: new Date(Date.now() - 24 * 3600_000) }, "outcome.ok": false } },
     { $group: { _id: "$orderId", n: { $sum: 1 } } },
