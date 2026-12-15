@@ -157,6 +157,14 @@ function StationScreen({ role }: { role: Role }) {
             />
           </label>
 
+          {station !== "problem" && (
+            // A form with two boxes (phone digits + barcode) only submits on Enter if it has a
+            // submit button, so there is always one. It also helps on phones with no scanner.
+            <button type="submit" className="w-full rounded-lg bg-teal-700 px-4 py-3 text-lg font-medium text-white">
+              Record scan
+            </button>
+          )}
+
           {station === "problem" && (
             <div className="space-y-3 rounded-xl border bg-white p-4">
               <label className="block text-sm font-medium">
