@@ -12,7 +12,7 @@ const ist = (local: string) => new Date(`${local}+05:30`);
 /** A test that entered `stage` at `at` (lab clock, IST). */
 function sampleTest(code: string, stage: Stage, at: string, extra: Partial<TestState> = {}): TestState {
   return {
-    code, barcode: "LAB-261211-0001-A", stage, repeat: false, recollect: false,
+    code, barcode: "LAB-261211-0001-EDTA", stage, repeat: false, recollect: false,
     resultVersion: 0, verifiedVersion: null, authorisedVersion: null, releasedVersion: null,
     history: [{ stage, at: ist(at).toISOString() }], ...extra,
   };

@@ -11,10 +11,10 @@ test("privacy: the patient view holds no phone number, token, barcode, staff nam
     createdAt: "2026-12-11T08:00:00.000Z",
     releasedAt: null,
     promise: null,
-    samples: [{ barcode: "LAB-261211-0007-A", container: "Serum", status: "received" }],
+    samples: [{ barcode: "LAB-261211-0007-SST", container: "Serum", status: "received" }],
     tests: [
       {
-        code: "TSH", barcode: "LAB-261211-0007-A", stage: "testing", repeat: false, recollect: false,
+        code: "TSH", barcode: "LAB-261211-0007-SST", stage: "testing", repeat: false, recollect: false,
         resultVersion: 0, verifiedVersion: null, authorisedVersion: null, releasedVersion: null,
         history: [
           { stage: "in_lab", at: "2026-12-11T08:40:00.000Z", note: "scan missed", by: "Meena (technician)" },
@@ -28,7 +28,7 @@ test("privacy: the patient view holds no phone number, token, barcode, staff nam
   const everything = JSON.stringify(view);
 
   expect(everything).not.toContain("secret-token-abc123");
-  expect(everything).not.toContain("LAB-261211-0007-A");
+  expect(everything).not.toContain("LAB-261211-0007-SST");
   expect(everything).not.toContain("Meena");
   expect(everything).not.toContain("scan missed");
   expect(view).not.toHaveProperty("phoneMasked");

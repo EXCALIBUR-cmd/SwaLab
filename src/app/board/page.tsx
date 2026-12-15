@@ -128,8 +128,8 @@ function OrderCard({ o, staff }: { o: BoardOrder; staff: Actor }) {
 
       <div className="mt-2 flex flex-wrap gap-2 text-xs">
         {o.samples.map((s) => (
-          <span key={s.barcode} title={s.flag?.reason ?? s.rejection?.reason ?? ""} className={`rounded px-2 py-0.5 font-mono ${TUBE_COLOR[s.status]}`}>
-            {s.barcode.split("-").pop()} {s.containerLabel} · {s.status}
+          <span key={s.barcode} title={s.containerLabel} className={`rounded px-2 py-0.5 font-mono ${TUBE_COLOR[s.status]}`}>
+            {s.barcode.split("-").pop()} · {s.status}
             {s.flag && ` (${s.flag.reason})`}
             {s.rejection && ` (${s.rejection.reason})`}
           </span>

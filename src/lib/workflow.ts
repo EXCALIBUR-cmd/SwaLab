@@ -1,4 +1,4 @@
-import { CATALOG, getTest, LAB_POLICY, SECTIONS, type Section } from "./catalog";
+import { CATALOG, CONTAINER_CODE, getTest, LAB_POLICY, SECTIONS, type Section } from "./catalog";
 import { STAGES, STAGE_LABEL, scanPointFor, stageIndex, type Actor, type OrderState, type Role, type SampleState, type Stage, type TestState } from "./stages";
 
 // Every change to an order goes through applyEvent(): one place that checks who may do
@@ -65,16 +65,16 @@ export function trustedTime(deviceTime: string, serverNow: Date, orderCreatedAt:
 }
 
 export function orderIdOf(barcode: string): string {
-  // LAB-261215-0003-A2 -> LAB-261215-0003
-  const m = barcode.trim().toUpperCase().match(/^(LAB-\d{6}-\d{4})(?:-[A-Z]\d*)?$/);
+  // LAB-261215-0003-EDTA2 -> LAB-261215-0003
+  const m = barcode.trim().toUpperCase().match(/^(LAB-\d{6}-\d{4})(?:-[A-Z]+\d*)?$/);
   return m ? m[1] : barcode.trim().toUpperCase();
 }
 
 /** Builds a new order: one tube per container type, every test linked to its tube. */
 export function newOrder(orderId: string, codes: string[], createdAt: string): OrderState {
   const containers = [...new Set(codes.map((c) => getTest(c).container))];
-  const samples: SampleState[] = containers.map((container, i) => ({
-    barcode: `${orderId}-${String.fromCharCode(65 + i)}`,
+  const samples: SampleState[] = containers.map((container) => ({
+    barcode: `${orderId}-${CONTAINER_CODE[container]}`,
     container,
     status: "registered",
   }));
@@ -97,7 +97,7 @@ const refuse = (message: string): Outcome => ({ ok: false, changed: false, messa
 const noop = (message: string): Outcome => ({ ok: true, changed: false, message });
 
 function nextBarcode(order: OrderState, old: string): string {
-  // A -> A2 -> A3 ... (letters stay with the container type)
+  // EDTA -> EDTA2 -> EDTA3 ... (the tube code stays, the number counts the attempts)
   const base = old.replace(/\d+$/, "");
   let n = 2;
   while (order.samples.some((s) => s.barcode === `${base}${n}`)) n++;

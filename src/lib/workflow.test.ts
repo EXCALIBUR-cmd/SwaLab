@@ -34,10 +34,10 @@ const test_ = (o: OrderState, code: string) => o.tests.find((t) => t.code === co
 const toVerified = (o: OrderState, code = "CBC", section: "Haematology" | "Hormones" | "Biochemistry" = "Haematology") =>
   run(
     o,
-    ev({ type: "collect", barcode: "LAB-261215-0001-A", last4: "3210", actor: agent }),
-    ev({ type: "receive", barcode: "LAB-261215-0001-A", actor: tech }),
-    ev({ type: "load", barcode: "LAB-261215-0001-A", section, actor: tech }),
-    ev({ type: "result_out", barcode: "LAB-261215-0001-A", section, actor: tech }),
+    ev({ type: "collect", barcode: "LAB-261215-0001-EDTA", last4: "3210", actor: agent }),
+    ev({ type: "receive", barcode: "LAB-261215-0001-EDTA", actor: tech }),
+    ev({ type: "load", barcode: "LAB-261215-0001-EDTA", section, actor: tech }),
+    ev({ type: "result_out", barcode: "LAB-261215-0001-EDTA", section, actor: tech }),
     ev({ type: "verify", testCode: code, actor: tech })
   ).order;
 
@@ -45,14 +45,14 @@ describe("A. samples and tests", () => {
   test("2. a health package gets one barcode per container, and each tube moves on its own", () => {
     const o = fresh(["CBC", "LIPID", "URINE_CS"]);
     expect(o.samples.map((s) => `${s.barcode} ${s.container}`)).toEqual([
-      "LAB-261215-0001-A EDTA",
-      "LAB-261215-0001-B Serum",
-      "LAB-261215-0001-C Urine",
+      "LAB-261215-0001-EDTA EDTA",
+      "LAB-261215-0001-SST Serum",
+      "LAB-261215-0001-URN Urine",
     ]);
     const { order } = run(
       o,
-      ev({ type: "collect", barcode: "LAB-261215-0001-A", last4: "3210", actor: agent }),
-      ev({ type: "receive", barcode: "LAB-261215-0001-A", actor: tech })
+      ev({ type: "collect", barcode: "LAB-261215-0001-EDTA", last4: "3210", actor: agent }),
+      ev({ type: "receive", barcode: "LAB-261215-0001-EDTA", actor: tech })
     );
     expect(test_(order, "CBC").stage).toBe("in_lab");
     expect(test_(order, "URINE_CS").stage).toBe("registered"); // the urine container hasn't arrived
@@ -61,38 +61,38 @@ describe("A. samples and tests", () => {
   test("3. a rejected tube gets a NEW barcode; checked tests keep their results; the old label is refused", () => {
     let o = fresh(["CBC", "HBA1C"]); // both on the EDTA tube A
     o = toVerified(o, "CBC");
-    const r = run(o, ev({ type: "reject", barcode: "LAB-261215-0001-A", reason: "clotted", actor: tech }));
+    const r = run(o, ev({ type: "reject", barcode: "LAB-261215-0001-EDTA", reason: "clotted", actor: tech }));
     expect(r.last.ok).toBe(true);
     expect(test_(r.order, "CBC").stage).toBe("verified"); // already checked: kept
-    expect(test_(r.order, "HBA1C").barcode).toBe("LAB-261215-0001-A2");
+    expect(test_(r.order, "HBA1C").barcode).toBe("LAB-261215-0001-EDTA2");
     expect(test_(r.order, "HBA1C").recollect).toBe(true);
-    const old = r.order.samples.find((s) => s.barcode === "LAB-261215-0001-A")!;
+    const old = r.order.samples.find((s) => s.barcode === "LAB-261215-0001-EDTA")!;
     expect(old.status).toBe("rejected");
-    expect(old.replacedBy).toBe("LAB-261215-0001-A2");
-    const again = run(r.order, ev({ type: "receive", barcode: "LAB-261215-0001-A", actor: tech }));
+    expect(old.replacedBy).toBe("LAB-261215-0001-EDTA2");
+    const again = run(r.order, ev({ type: "receive", barcode: "LAB-261215-0001-EDTA", actor: tech }));
     expect(again.last.ok).toBe(false);
-    expect(again.last.message).toContain("replaced by LAB-261215-0001-A2");
+    expect(again.last.message).toContain("replaced by LAB-261215-0001-EDTA2");
   });
 
   test("3. a replacement tube must be collected (with the identity check) before the lab can use it", () => {
     let o = fresh(["CBC"]);
-    o = run(o, ev({ type: "collect", barcode: "LAB-261215-0001-A", last4: "3210", actor: agent }), ev({ type: "reject", barcode: "LAB-261215-0001-A", reason: "leaked", actor: tech })).order;
-    const r = run(o, ev({ type: "receive", barcode: "LAB-261215-0001-A2", actor: tech }));
+    o = run(o, ev({ type: "collect", barcode: "LAB-261215-0001-EDTA", last4: "3210", actor: agent }), ev({ type: "reject", barcode: "LAB-261215-0001-EDTA", reason: "leaked", actor: tech })).order;
+    const r = run(o, ev({ type: "receive", barcode: "LAB-261215-0001-EDTA2", actor: tech }));
     expect(r.last.ok).toBe(false);
   });
 
   test("4. scanning twice at a station changes nothing the second time", () => {
     const o = fresh(["CBC"]);
-    const r = run(o, ev({ type: "collect", barcode: "LAB-261215-0001-A", last4: "3210", actor: agent }), ev({ type: "receive", barcode: "LAB-261215-0001-A", actor: tech }), ev({ type: "receive", barcode: "LAB-261215-0001-A", actor: tech }));
+    const r = run(o, ev({ type: "collect", barcode: "LAB-261215-0001-EDTA", last4: "3210", actor: agent }), ev({ type: "receive", barcode: "LAB-261215-0001-EDTA", actor: tech }), ev({ type: "receive", barcode: "LAB-261215-0001-EDTA", actor: tech }));
     expect(r.last).toMatchObject({ ok: true, changed: false });
     expect(test_(r.order, "CBC").history.filter((h) => h.stage === "in_lab")).toHaveLength(1);
   });
 
   test("4. a later station fills in skipped steps and marks them; a scan never moves a test backwards", () => {
-    const o = run(fresh(["CBC"]), ev({ type: "collect", barcode: "LAB-261215-0001-A", last4: "3210", actor: agent })).order;
-    const r = run(o, ev({ type: "load", barcode: "LAB-261215-0001-A", section: "Haematology", actor: tech }));
+    const o = run(fresh(["CBC"]), ev({ type: "collect", barcode: "LAB-261215-0001-EDTA", last4: "3210", actor: agent })).order;
+    const r = run(o, ev({ type: "load", barcode: "LAB-261215-0001-EDTA", section: "Haematology", actor: tech }));
     expect(r.last.message).toContain("missed scan filled in: Lab reception");
-    const back = run(r.order, ev({ type: "receive", barcode: "LAB-261215-0001-A", actor: tech }));
+    const back = run(r.order, ev({ type: "receive", barcode: "LAB-261215-0001-EDTA", actor: tech }));
     expect(test_(back.order, "CBC").stage).toBe("testing");
   });
 
@@ -119,7 +119,7 @@ describe("D. medical safety", () => {
   });
 
   test("14. collection needs the patient's last 4 phone digits, not just the barcode", () => {
-    const r = run(fresh(["CBC"]), ev({ type: "collect", barcode: "LAB-261215-0001-A", last4: "1111", actor: agent }));
+    const r = run(fresh(["CBC"]), ev({ type: "collect", barcode: "LAB-261215-0001-EDTA", last4: "1111", actor: agent }));
     expect(r.last.ok).toBe(false);
     expect(r.last.message).toContain("Identity check failed");
   });
@@ -160,12 +160,12 @@ describe("D. medical safety", () => {
 
 describe("C. home collection and transport", () => {
   test("12. a collection agent can only flag a tube; the lab decides whether it is unusable", () => {
-    const o = run(fresh(["CBC"]), ev({ type: "collect", barcode: "LAB-261215-0001-A", last4: "3210", actor: agent })).order;
-    const flagged = run(o, ev({ type: "flag", barcode: "LAB-261215-0001-A", reason: "kept too warm", actor: agent }));
+    const o = run(fresh(["CBC"]), ev({ type: "collect", barcode: "LAB-261215-0001-EDTA", last4: "3210", actor: agent })).order;
+    const flagged = run(o, ev({ type: "flag", barcode: "LAB-261215-0001-EDTA", reason: "kept too warm", actor: agent }));
     expect(flagged.last.ok).toBe(true);
-    expect(run(flagged.order, ev({ type: "reject", barcode: "LAB-261215-0001-A", actor: agent })).last.ok).toBe(false);
-    expect(run(flagged.order, ev({ type: "receive", barcode: "LAB-261215-0001-A", actor: tech })).last.ok).toBe(false); // blocked until decided
-    const rejected = run(flagged.order, ev({ type: "reject", barcode: "LAB-261215-0001-A", actor: tech }));
+    expect(run(flagged.order, ev({ type: "reject", barcode: "LAB-261215-0001-EDTA", actor: agent })).last.ok).toBe(false);
+    expect(run(flagged.order, ev({ type: "receive", barcode: "LAB-261215-0001-EDTA", actor: tech })).last.ok).toBe(false); // blocked until decided
+    const rejected = run(flagged.order, ev({ type: "reject", barcode: "LAB-261215-0001-EDTA", actor: tech }));
     expect(rejected.order.samples[0].rejection?.reason).toBe("kept too warm");
   });
 
@@ -174,8 +174,8 @@ describe("C. home collection and transport", () => {
     // "received" reaches the server before "collected" (both recorded offline)
     const r = run(
       o,
-      ev({ type: "receive", barcode: "LAB-261215-0001-A", deviceTime: T(-20), actor: tech }),
-      ev({ type: "collect", barcode: "LAB-261215-0001-A", last4: "3210", deviceTime: T(-50), actor: agent })
+      ev({ type: "receive", barcode: "LAB-261215-0001-EDTA", deviceTime: T(-20), actor: tech }),
+      ev({ type: "collect", barcode: "LAB-261215-0001-EDTA", last4: "3210", deviceTime: T(-50), actor: agent })
     );
     expect(test_(r.order, "CBC").stage).toBe("in_lab");
     expect(test_(r.order, "CBC").history.find((h) => h.stage === "in_lab")?.at).toBe(T(-20));

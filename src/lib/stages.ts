@@ -41,7 +41,7 @@ export type SampleStatus = "registered" | "collected" | "received" | "flagged" |
 // One physical container with its own barcode. A replacement tube is a NEW sample that
 // points back at the one it replaces; the old record is never edited away.
 export type SampleState = {
-  barcode: string; // e.g. LAB-261215-0003-A, replacement LAB-261215-0003-A2
+  barcode: string; // e.g. LAB-261215-0003-EDTA, replacement LAB-261215-0003-EDTA2
   container: Container;
   status: SampleStatus;
   statusBeforeFlag?: SampleStatus;

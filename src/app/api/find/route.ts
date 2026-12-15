@@ -8,7 +8,7 @@ import { clientIp, isBlocked as blocked, recordFailure as fail } from "@/lib/rat
 // device (IP) and per order number. The error never says which part was wrong.
 export const POST = route(async function find(req: Request) {
   const body = await req.json().catch(() => null);
-  const orderId = String(body?.orderId ?? body?.sampleId ?? "").trim().toUpperCase().replace(/-[A-Z]\d*$/, "");
+  const orderId = String(body?.orderId ?? body?.sampleId ?? "").trim().toUpperCase().replace(/-[A-Z]+\d*$/, "");
   const last4 = String(body?.last4 ?? "").replace(/\D/g, "");
   const ip = clientIp(req);
   const tooMany = Response.json({ error: "Too many tries. Please wait 15 minutes, or ask at the front desk." }, { status: 429 });

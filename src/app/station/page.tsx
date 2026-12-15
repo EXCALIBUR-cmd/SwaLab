@@ -152,7 +152,7 @@ function StationScreen({ role }: { role: Role }) {
               value={code}
               onChange={(e) => setCode(e.target.value)}
               autoComplete="off"
-              placeholder="LAB-YYMMDD-NNNN-A"
+              placeholder="LAB-YYMMDD-NNNN-EDTA"
               className="mt-1 w-full rounded-lg border-2 border-teal-600 px-4 py-4 font-mono text-xl uppercase placeholder:font-sans placeholder:text-base placeholder:normal-case sm:text-2xl"
             />
           </label>
@@ -191,7 +191,7 @@ function StationScreen({ role }: { role: Role }) {
               </div>
               <p className="text-xs text-slate-500">
                 {canDecide
-                  ? "Unusable creates a replacement tube label (e.g. -A2) for the same order. Tests already verified are not affected."
+                  ? "Unusable creates a replacement tube label (e.g. -EDTA2) for the same order. Tests already verified are not affected."
                   : "Only lab staff can declare a tube unusable. A flag stops it being tested until they decide."}
               </p>
             </div>

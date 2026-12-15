@@ -6,6 +6,10 @@ export type Section = "Haematology" | "Biochemistry" | "Hormones" | "Microbiolog
 // The physical container a test needs. Tests that share a container type share one tube,
 // so a health package of blood + urine gets one barcode per container, not one per order.
 export type Container = "EDTA" | "Serum" | "Urine";
+// Short code printed at the end of each tube's barcode. Lab staff recognise it at a glance (which
+// tube, which bench); it says nothing about which tests were ordered, so the label leaks nothing.
+export const CONTAINER_CODE: Record<Container, string> = { EDTA: "EDTA", Serum: "SST", Urine: "URN" };
+
 export const CONTAINER_LABEL: Record<Container, string> = {
   EDTA: "EDTA tube (purple cap)",
   Serum: "Serum tube (yellow cap)",
