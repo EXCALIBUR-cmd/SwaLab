@@ -32,7 +32,7 @@ flowchart LR
 5. **Estimate:** per test, from its real stage, batch run times, the queue at each analyser, staff hours and the doctor's hours. Lab-wide problems (analyser down, batch run cancelled, lab closed for a festival) are reported once on the **Lab status** page and move every affected estimate at once. The patient sees a 1-hour window that only moves when the estimate leaves it, and no time at all while a new sample is needed.
 6. **Desk board:** what needs a person first (call patient, tube on hold or flagged, stuck, awaiting approval, ready to send), search by order, tube or last 4 digits, and a full history of every action, including refused ones.
 
-**Security and privacy:** staff sign in with ID + PIN, and the server checks the role on every action. Shared lab PCs sign out after 15 idle minutes. The owner can switch an account off and it stops working immediately. The patient page shows progress only: no results, phone numbers, barcodes or staff names. The QR lookup and staff sign-in allow 5 wrong tries per 15 minutes. A corrected phone number revokes the old link; links expire 30 days after release.
+**Security and privacy** ([SECURITY.md](SECURITY.md)): staff sign in with ID + PIN (salted, peppered, asynchronous scrypt). Sessions live on the server: lab PCs sign out after 15 idle minutes, and the owner can end any session. Every request is validated and permission-checked, and each role sees only the fields its job needs. Patient contact details are encrypted, and tracking links are stored only as hashes. The audit log is append-only and hash-chained. The owner can switch an account off and it stops working immediately. The patient page shows progress only: no results, phone numbers, barcodes or staff names. The QR lookup and staff sign-in allow 5 wrong tries per 15 minutes. A corrected phone number revokes the old link; links expire 30 days after release.
 
 **Failure points:** [SYSTEM_DESIGN.md](SYSTEM_DESIGN.md) goes through 43 of them (duplicates, out-of-order and offline events, two people at once, wrong patient, unauthorised release, corrected results, staff leaving, second location and more), and says for each whether it is built, partly built or planned.
 
@@ -67,6 +67,18 @@ Happy path: **D1** registers an order → open the tracking link → **C1** or *
 
 Try the failure cases: scan a tube twice; scan at "results out" before reception; enter wrong last 4 digits at collection; as **C1**, flag a tube and try to declare it unusable; as **D1**, try to approve; send a result, then correct it as **T1**; turn Wi-Fi off on the scan station, scan, turn it back on; correct the phone number and open the old link; enter wrong digits 6 times on the QR lookup page; as **O1**, switch off T1 while T1 is signed in elsewhere; scan a tube at Lab reception without collecting it first (it is held), then confirm it at Collection; as **T1**, report the Haematology analyser down on Lab status and watch the patient's window move once; as **T1**, mark a result critical, then try to send it as **D1** (refused until the call is logged); try to approve as **R1** with a wrong PIN.
 
-Locally: `npm install`, put `MONGODB_URI=<Atlas connection string>` in `.env.local` (optionally `SESSION_SECRET=<any long random text>`), `npm run dev`. `npm test` runs 45 unit tests. Stack: Next.js 16, TypeScript, Tailwind, MongoDB Atlas free tier, Vercel.
+Approving, sending and correcting a result ask for the person's PIN again.
+
+Locally:
+1. `npm install`
+2. `npm run secrets`, then copy the output and your `MONGODB_URI` into `.env.local` (see `.env.example`). The same three secrets go into Vercel, with different values per environment.
+3. `npm run dev`
+
+**Tests and proof** (details in [PROOF.md](PROOF.md)):
+- `npm test`: 78 unit tests, no database needed.
+- `npm run test:integration`: the real API against a MongoDB **test** database. Set `MONGODB_URI_TEST` to a connection string whose database name ends in `_test`; the suite refuses any other name because it deletes data.
+- `npm run loadtest`: start a production build against the test database (`npm run build`, then `npm start` with `MONGODB_URI` set to the test database), then run this in a second terminal. Results go to `loadtest-results.md`.
+
+Stack: Next.js 16, TypeScript, Tailwind, MongoDB Atlas, Vercel, zod.
 
 AI use and where it went wrong: see [AI_LOG.md](AI_LOG.md).

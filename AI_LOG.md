@@ -81,3 +81,28 @@ The review said the approach was fine but missed edge cases. I asked ChatGPT for
 | 21 | Doctor approval and other decisions | Event ids stopped duplicate requests and transactions stopped lost updates, but a decision was checked against the result as it is now, not as the person saw it: a doctor with v1 on screen could approve a v2 they never saw | Preparing to defend the design against a "two technicians, a timeout and a retry" question | Each decision now carries the result version on screen; if the result has changed, it is refused and nothing changes |
 
 **Testing this round:** 45 unit tests (24 new ones on the workflow rules, 5 on lab-wide conditions and 3 on PIN sign-off, numbered to match SYSTEM_DESIGN.md). I removed each rule one at a time (role check, identity check, approved-version check, identity hold, analyser-down wait, cancelled runs, queue length, closed days, doctor hours, critical-result gate, PIN list, version check on decisions) to make sure the tests notice; each removal turned at least one test red. When doctor hours were added, five existing report-time tests failed as expected; the new expected times were worked out by hand before running the code, and all matched. For the database-level rules I fired requests from the browser console at the same instant: two different scans on one order were both kept, and one scan sent 5 times at once was applied once (4 answered as repeats). Writing that test also exposed a gap Claude then fixed: two identical copies arriving at the very same moment could have returned an error instead of "already recorded". Rate limits and revoked links are checked by hand using the steps in the README.
+
+## Third round: the engineering review
+
+SwaVid decided not to move forward. Their engineering team gave specific feedback on production readiness: PIN hashing, sessions, least privilege, data protection and API scalability. I asked for that feedback, and it was accurate.
+
+**Where the gaps came from.** Several came straight from code Claude wrote that I accepted without questioning:
+- PIN hashing with a salt derived from the staff ID, default parameters and synchronous scrypt;
+- a session secret that fell back to a value derived from the database string;
+- an inactivity timeout that only the browser enforced;
+- one shared order view for every role.
+
+Claude treated these as demo shortcuts and didn't flag them as shortcuts. Some of the others (polling, per-server caching, recalculating inside requests) were prototype trade-offs that SYSTEM_DESIGN.md listed as "planned", and documenting a gap didn't count as fixing it.
+
+**What I did about it.** I asked for every point to be fixed, and for proof, not just code. [PROOF.md](PROOF.md) maps each point to the change and the test. I also set a standing rule: no predictable values anywhere security depends on them, no silent shortcuts, and a security pass before code is handed over.
+
+| # | What AI produced | What was wrong | How it was caught | What changed |
+|---|---|---|---|---|
+| 22 | PIN hashing | Predictable salt, default parameters, synchronous (blocks the server), no protection if the database leaked | Engineering review | Random salt, tuned async scrypt, secret pepper, startup refuses without it; tests prove each |
+| 23 | Sessions | Signed cookie with fixed expiry; idle sign-out only in the browser; collection phones exempt; secret fallback | Engineering review | Server-side sessions with idle and absolute expiry per device, revocation, required secrets; background refreshes don't count as activity |
+| 24 | One view for all roles | The desk saw analyser queues and estimate internals | Engineering review | A separate response shape per role, built from allowed fields only; tests check the exact fields |
+| 25 | Staff screens | Showed the last 4 phone digits, which are the identity check itself | Found while fixing 24 | Staff see 2 digits, collectors none |
+| 26 | Database | Contact details and link tokens stored as plain fields; PIN hashes returned by default; "append-only" log not enforced | Engineering review | Encrypted fields with a search index, hashed tokens, hidden PIN hashes, hash-chained log the app can't edit |
+| 27 | API | Full polling, unbounded queries, bulk recalculation inside requests, per-server cache, little validation | Engineering review | Strict schemas, cursor paging, incremental refresh and ETags, a background job queue, shared lab state, indexes, load test |
+
+**Testing:** 78 unit tests, plus an integration suite that calls the real API against a MongoDB test database, plus a load test. The integration and load tests need a database, so they run on my machine against Atlas, not in the AI environment.

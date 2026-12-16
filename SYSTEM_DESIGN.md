@@ -2,6 +2,16 @@
 
 Version 2 (16 Dec 2026). After the first review I went back over the design looking for places where it breaks: things done twice, done out of order, done by the wrong person, done offline, or done on the wrong tube. This document lists 43 of them: 28 in how the lab works, and 15 in how the system behaves when it runs for real (load, time, attacks, infrastructure, law), what the system does in each case, and whether that is **built**, **partly built** or **planned**.
 
+## Version 3: after the engineering review
+
+The SwaVid engineering review pointed out production-readiness gaps in authentication, sessions, authorization, data protection and API scalability. All of them are fixed; [PROOF.md](PROOF.md) maps each point to the change and to the unit, integration or load test that proves it, and [SECURITY.md](SECURITY.md) describes the threat model, secrets and the one manual Atlas step. In short:
+
+- PINs: random salt, tuned async scrypt, secret pepper, rate limits.
+- Sessions: opaque tokens, server-side idle and absolute expiry, per-device policies, revocation.
+- Least privilege: capabilities, and a separate response shape for each role.
+- Data: encrypted contact details, hashed link tokens, hidden PIN hashes, and a hash-chained audit log the app can't edit.
+- API: strict schemas, cursor pagination, incremental refresh and ETags, a background job queue, shared lab state, indexes and a load test.
+
 ## What changed from version 1
 
 | Version 1 | Version 2 | Why |
@@ -138,7 +148,7 @@ These came from reviewing the system the way it would actually be operated: many
 | 34 | Sensitive tests (e.g. HIV, pregnancy) are named in the WhatsApp message and on the tracking page, which anyone holding the phone or the link can read | **Planned:** a "sensitive" setting per test; such tests appear as "Confidential test" in messages and on the tracking page (the mocked catalog has none yet) | Planned |
 | 35 | Data loss: the Atlas free tier has **no automated backups** | **Planned:** a paid tier with continuous backup, or a nightly export, plus a restore drill. Unacceptable for real patient data | Planned |
 | 36 | Changing the data structure on a live system (for this version I wiped the test data) | **Planned:** a schema version on each order and one-off migration scripts, run and checked before each release | Planned |
-| 37 | If no session secret is set, sign-in cookies are signed with a key derived from the database address | Works for the prototype. **Planned:** require `SESSION_SECRET` in production and rotate it (everyone signs in again) | Planned |
+| 37 | If no session secret is set, sign-in cookies are signed with a key derived from the database address | Fixed in version 3: sessions are opaque server-side tokens (no signing secret at all), and the secrets the server does need (`PIN_PEPPER`, `DATA_KEY`) are required, with no fallback | Built |
 | 38 | Patient data kept for ever (India's Digital Personal Data Protection Act expects a purpose and a retention period) | Already minimal: no names, no results, masked phone numbers on screens. **Planned:** a retention period after which phone numbers are removed from old orders, and a way to act on a deletion request | Planned |
 | 39 | A critical result isn't phoned for an hour, or an analyser's repair time passes, and **nobody is looking at the board** (night shift) | Both are shown at the top of the board. **Planned:** alert the person on call by SMS or push if a critical result isn't phoned within 15 minutes | Partly |
 | 40 | Scans saved offline are lost if the phone is lost, or the browser clears the site's storage | **Planned:** an end-of-shift warning when scans haven't synced, and the board showing tubes "collected on a device, not yet synced" | Planned |
