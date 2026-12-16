@@ -4,7 +4,7 @@ This answers the review of SwaLab v2 point by point. For each gap: what was wron
 
 - **Unit tests** (`npm test`): run anywhere, no database. 78 tests.
 - **Integration tests** (`npm run test:integration`): call the real API route handlers against a real MongoDB test database (Atlas). They check what is actually stored and returned, not just the logic.
-- **Load test** (`npm run loadtest`): measures the three busiest paths against a running production build. Results go to `loadtest-results.md`.
+- **Load test** (`npm run loadtest`): measures the three busiest paths against a running production build. Results go to `loadtest-results.md`; the 17 Dec run is recorded below.
 
 File references are to `src/lib/` unless stated.
 
@@ -53,7 +53,38 @@ File references are to `src/lib/` unless stated.
 | Frequent polling | The board asks only for orders changed since its last refresh; the patient page polls every 30 s, only while visible, with an ETag (unchanged = empty 304) | Integration `4-api`: incremental refresh returns only the changed order; unchanged patient page returns 304 with no body |
 | Synchronous bulk recalculations | A job queue in MongoDB (`jobs.ts`): the request records a job and returns; the job runs after the response, by whichever server claims it (atomic lease, never twice), streamed in batches of 500, retried with backoff; a daily scheduled run is the safety net | Integration `4-api`: two concurrent claims, exactly one wins; job completes and recalculates all open orders |
 | Per-server caching | One shared document holds lab-wide conditions; every server reads the same copy; background jobs keep queue counts current | `labStatus.ts`; integration `4-api` |
-| No load testing | `scripts/loadtest.mjs`: patient polling, board refresh and tube scans under concurrency, results written to `loadtest-results.md` | Run it (see README); numbers are recorded there, not claimed here |
+| No load testing | `scripts/loadtest.mjs`: patient polling, board refresh and tube scans under concurrency, results written to `loadtest-results.md` | Run on 17 Dec 2026: zero errors in all three scenarios. Numbers and what limits them in "Load test results" below |
+
+## Load test results
+
+Run on 17 Dec 2026 (`npm run loadtest`): a production build (`npm start`, one Node process) on a Windows laptop, against a MongoDB Atlas **free cluster** used only for testing (`swalab_test`). 20 concurrent connections, 20 seconds per scenario, 40 orders registered first.
+
+| Scenario | Requests/s | p50 ms | p97.5 ms | p99 ms | Requests | Errors | Non-2xx |
+|---|---|---|---|---|---|---|---|
+| Patient tracking page (polling with ETag) | 39 | 486 | 774 | 954 | 780 | 0 | 719 |
+| Staff board refresh (technician, background) | 11 | 1546 | 3190 | 3212 | 220 | 0 | 0 |
+| Tube scans (transaction + audit chain each) | 7 | 2614 | 5789 | 6004 | 130 | 0 | 0 |
+
+**What it shows**
+
+- **Correct under concurrency.** 130 tube scans from 20 connections at once, each one a MongoDB transaction that also appends to the order's audit hash chain: zero errors, zero failed requests. Scans were spread over 80 tubes on 40 orders, so two scans on the same order at the same moment were likely; when that happens they compete for the same place in its chain and the loser retries on fresh data. A scan that still failed after 3 tries would return 503, and none did. Repeat scans of a tube that was already received are answered "already received" and are still recorded in the audit log.
+- **Polling is cheap.** 719 of 780 tracking-page requests were `304 Not Modified`: the page had not changed, so no body was sent.
+
+**What limits the numbers**
+
+Atlas free clusters allow at most **100 database operations per second** and slow the connection down above that (Atlas documentation, "Atlas Free Cluster Limits"). All three scenarios level off close to that ceiling once the number of database calls per request is counted:
+
+| Scenario | Requests/s | Database calls per request (estimate from the code) | Approx. operations/s |
+|---|---|---|---|
+| Tracking page | 39 | about 2 (token lookup, order read) | about 80 |
+| Board refresh | 11 | about 7 (session, page query, lab state, ...) | about 80 |
+| Tube scan | 7 | about a dozen (session, duplicate check, order read and write, chain counter, audit insert, commit, job) | about 85-90 |
+
+Three very different workloads stopping at the same operation rate points to the database tier, not the application. The latencies are mostly requests queueing behind that cap, plus the network trip from the laptop to Atlas. The per-request counts are estimates from reading the code; Atlas → cluster → Metrics → Opcounters during a run shows the actual rate.
+
+**In context:** even capped, 7 scans per second is about 25,000 an hour; a single lab scans a few tubes a minute.
+
+**Next steps to scale, in order:** a dedicated cluster (removes the cap); the app deployed in the same region as the database (shorter round trips); then fewer database calls per scan (for example, reading the order and the chain counter together).
 
 ## What is still not done, stated plainly
 
@@ -61,4 +92,4 @@ File references are to `src/lib/` unless stated.
 - **Polling, not push.** Vercel serverless functions can't hold long-lived connections, so updates use cheap incremental polling rather than WebSockets or server-sent events. A dedicated real-time service would be the next step at larger scale.
 - **Key rotation** for `DATA_KEY` is designed for (versioned ciphertext) but has no rotation script yet.
 - **No Content-Security-Policy header yet**: it needs per-request nonces for Next.js inline scripts.
-- **Load test numbers** come from your machine against Atlas's free tier; they show the design holds up, not production capacity.
+- **Load test numbers** come from a laptop against Atlas's free cluster, which is capped at 100 database operations per second. They show correctness under concurrency and where the limit sits, not production capacity.
