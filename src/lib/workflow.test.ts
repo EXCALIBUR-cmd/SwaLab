@@ -169,8 +169,9 @@ describe("D. medical safety", () => {
     const marked = run(approved, ev({ type: "critical", testCode: "CBC", reason: "haemoglobin 5.2", actor: doctor }));
     expect(marked.last.ok).toBe(true);
     expect(run(marked.order, ev({ type: "release", testCode: "CBC", actor: desk })).last.ok).toBe(false); // not phoned yet
-    expect(run(marked.order, ev({ type: "critical_called", testCode: "CBC", actor: desk })).last.ok).toBe(false); // must say who was told
-    const called = run(marked.order, ev({ type: "critical_called", testCode: "CBC", reason: "Dr. Mehta (referring doctor), read back", actor: desk }));
+    expect(run(marked.order, ev({ type: "critical_called", testCode: "CBC", actor: tech })).last.ok).toBe(false); // must say who was told
+    expect(run(marked.order, ev({ type: "critical_called", testCode: "CBC", reason: "Dr. Mehta", actor: desk })).last.ok).toBe(false); // the desk can't log clinical calls
+    const called = run(marked.order, ev({ type: "critical_called", testCode: "CBC", reason: "Dr. Mehta (referring doctor), read back", actor: tech }));
     expect(called.order.tests[0].critical?.calledWho).toBe("Dr. Mehta (referring doctor), read back");
     expect(run(called.order, ev({ type: "release", testCode: "CBC", actor: desk })).last.ok).toBe(true);
   });

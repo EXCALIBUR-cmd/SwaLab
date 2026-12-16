@@ -8,9 +8,12 @@ import { newEvent, postJson } from "@/lib/client";
 import { readJson } from "@/lib/http";
 import { STAGE_LABEL, stageIndex, type Actor } from "@/lib/stages";
 import { formatIST } from "@/lib/time";
-import type { StaffOrder } from "@/lib/views";
+import type { DeskOrder, FullOrder, LabOrder } from "@/lib/views";
 
-type Test = StaffOrder["tests"][number];
+type Test = LabOrder["tests"][number];
+type AnyOrder = LabOrder | FullOrder | DeskOrder;
+type Sendable = { code: string; resultVersion: number };
+const isDesk = (o: AnyOrder): o is DeskOrder => "alerts" in o;
 type Reply = { ok: boolean; message: string };
 type Mode = "" | "repeat" | "send_back" | "amend" | "critical" | "critical_called";
 const PIN_ACTIONS = new Set(["authorise", "release", "amend"]);
@@ -133,7 +136,7 @@ function TestRow({ t, staff, pin, act }: { t: Test; staff: Actor; pin: string; a
 function Review({ staff }: { staff: Actor }) {
   const params = useSearchParams();
   const [code, setCode] = useState(params.get("order") ?? "");
-  const [order, setOrder] = useState<StaffOrder | null>(null);
+  const [order, setOrder] = useState<AnyOrder | null>(null);
   const [error, setError] = useState("");
   const [result, setResult] = useState<Reply | null>(null);
   const [pin, setPin] = useState("");
@@ -147,7 +150,7 @@ function Review({ staff }: { staff: Actor }) {
       return setError(d.message);
     }
     setError("");
-    setOrder(d.order as StaffOrder);
+    setOrder(d.order as AnyOrder);
   }, []);
 
   // Opened from the board with ?order=…: load that order once.
@@ -159,7 +162,7 @@ function Review({ staff }: { staff: Actor }) {
       .then(readJson)
       .then((d) => {
         if (!live) return;
-        if (d.ok) setOrder(d.order as StaffOrder);
+        if (d.ok) setOrder(d.order as AnyOrder);
         else setError(d.message);
       });
     return () => {
@@ -167,14 +170,14 @@ function Review({ staff }: { staff: Actor }) {
     };
   }, [params]);
 
-  async function send(type: string, t: Test, reason?: string): Promise<Reply> {
+  async function send(type: string, t: Sendable, reason?: string): Promise<Reply> {
     // Every decision says which result version was on screen, so it can't land on a newer one.
     const ev = newEvent(staff.staffId, { type, orderId: order!.orderId, testCode: t.code, basedOnVersion: t.resultVersion, ...(reason ? { reason } : {}) });
     const d = await postJson("/api/events", PIN_ACTIONS.has(type) ? { ...ev, pin } : ev);
     return { ok: d.ok, message: d.message };
   }
 
-  async function act(type: string, t: Test, reason?: string) {
+  async function act(type: string, t: Sendable, reason?: string) {
     if (!order) return false;
     const r = await send(type, t, reason);
     setResult(r);
@@ -185,7 +188,7 @@ function Review({ staff }: { staff: Actor }) {
 
   async function releaseAll() {
     if (!order) return;
-    const ready = order.tests.filter((x) => x.stage === "authorised" && !criticalOpen(x));
+    const ready: Sendable[] = isDesk(order) ? order.tests.filter((x) => x.releasable) : order.tests.filter((x) => x.stage === "authorised" && !criticalOpen(x));
     const replies: Reply[] = [];
     for (const t of ready) replies.push(await send("release", t));
     setPin("");
@@ -194,11 +197,11 @@ function Review({ staff }: { staff: Actor }) {
     await load(order.orderId);
   }
 
-  const sendable = order?.tests.filter((t) => t.stage === "authorised" && !criticalOpen(t)).length ?? 0;
+  const sendable = !order ? 0 : isDesk(order) ? order.tests.filter((t) => t.releasable).length : order.tests.filter((t) => t.stage === "authorised" && !criticalOpen(t)).length;
   const canRelease = staff.role === "desk" || staff.role === "doctor";
-  const allApproved = order ? order.tests.every((t) => stageIndex(t.stage) >= stageIndex("authorised")) : false;
+  const allApproved = !order ? false : isDesk(order) ? order.tests.every((t) => t.releasable || t.released) : order.tests.every((t) => stageIndex(t.stage) >= stageIndex("authorised"));
   // Unphoned critical results first, then the rest in order.
-  const tests = order ? [...order.tests].sort((a, b) => Number(criticalOpen(b)) - Number(criticalOpen(a))) : [];
+  const tests = order && !isDesk(order) ? [...order.tests].sort((a, b) => Number(criticalOpen(b)) - Number(criticalOpen(a))) : [];
 
   return (
     <>
@@ -212,7 +215,7 @@ function Review({ staff }: { staff: Actor }) {
         <section className="mt-6 max-w-3xl">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="font-mono text-lg font-semibold">{order.orderId}</h2>
-            <span className="text-sm text-slate-500">{order.phoneMasked} · report by {order.delivery.method}</span>
+            {"delivery" in order && <span className="text-sm text-slate-500">{order.phoneHint} · report by {order.delivery.method}</span>}
           </div>
           <p className="mt-1 text-xs text-slate-500">
             {LAB_POLICY.partialRelease
@@ -239,7 +242,20 @@ function Review({ staff }: { staff: Actor }) {
             </button>
           )}
           <ul className="mt-3 space-y-2">
-            {tests.map((t) => <TestRow key={t.code} t={t} staff={staff} pin={pin} act={act} />)}
+            {isDesk(order)
+              ? order.tests.map((t) => (
+                  <li key={t.code} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-white p-3">
+                    <span>
+                      <span className="font-medium">{t.name}</span> <span className="text-xs text-slate-500">· {t.status}</span>
+                    </span>
+                    {t.releasable && (
+                      <button disabled={!pin} title={!pin ? "Enter your PIN above" : ""} onClick={() => act("release", t)} className="rounded-lg bg-teal-700 px-3 py-1.5 text-sm text-white disabled:opacity-40">
+                        Send to patient
+                      </button>
+                    )}
+                  </li>
+                ))
+              : tests.map((t) => <TestRow key={t.code} t={t} staff={staff} pin={pin} act={act} />)}
           </ul>
         </section>
       )}

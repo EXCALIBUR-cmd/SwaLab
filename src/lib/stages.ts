@@ -77,10 +77,11 @@ export type OrderState = {
   tests: TestState[];
 };
 
+// What the server works with after reading an order. Contact details stay encrypted in the
+// database and never appear here; staff see at most a 2-digit phone hint.
 export type OrderDTO = OrderState & {
-  trackingToken: string;
-  phoneMasked: string;
-  delivery: { method: DeliveryMethod; contactMasked: string };
+  phoneHint: string;
+  delivery: { method: DeliveryMethod };
   promise: { from: string; to: string; changes: number } | null;
 };
 

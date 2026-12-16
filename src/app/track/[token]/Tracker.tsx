@@ -6,9 +6,15 @@ import { formatStepTime, formatWindow } from "@/lib/time";
 import type { PatientOrder } from "@/lib/views";
 import { readJson } from "@/lib/http";
 
-// Patient page: progress only. No results, no names, contact details masked.
-export function Tracker() {
-  const { token } = useParams<{ token: string }>();
+const POLL_MS = 30_000;
+
+// Patient page: progress only. No results, no names, no contact details.
+// Polling is light: every 30 seconds, only while the page is visible, and with an ETag so an
+// unchanged order costs an empty "304 Not Modified" reply. `source` lets staff preview the same
+// page for an order without the patient's secret link.
+export function Tracker({ source }: { source?: string } = {}) {
+  const { token } = useParams<{ token?: string }>();
+  const url = source ?? `/api/track/${token}`;
   const [order, setOrder] = useState<PatientOrder | null>(null);
   const [error, setError] = useState("");
   const [gone, setGone] = useState(false);
@@ -16,11 +22,22 @@ export function Tracker() {
 
   useEffect(() => {
     let alive = true;
+    let etag = "";
+    let id: ReturnType<typeof setInterval> | undefined;
     const load = () =>
-      fetch(`/api/track/${token}`, { cache: "no-store" })
-        .then(async (r) => ({ ok: r.ok, data: await readJson(r) }))
-        .then(({ ok, data }) => {
+      fetch(url, { cache: "no-store", headers: etag ? { "If-None-Match": etag } : {} })
+        .then(async (r) => {
+          if (r.status === 304) return { ok: true, unchanged: true, data: null };
+          etag = r.headers.get("etag") ?? "";
+          return { ok: r.ok, unchanged: false, data: await readJson(r) };
+        })
+        .then(({ ok, unchanged, data }) => {
           if (!alive) return;
+          if (unchanged) {
+            setUpdated(new Date());
+            return;
+          }
+          if (!data) return;
           if (ok) {
             setOrder(data.order as PatientOrder);
             setUpdated(new Date());
@@ -30,18 +47,29 @@ export function Tracker() {
             if (data.gone) {
               setGone(true); // revoked or expired: stop polling and hide old details
               setOrder(null);
-              clearInterval(id);
+              if (id) clearInterval(id);
             }
           }
         })
         .catch(() => alive && setError("No connection. We'll keep trying."));
-    load();
-    const id = setInterval(load, 10_000);
+    const start = () => {
+      if (id) return;
+      void load();
+      id = setInterval(load, POLL_MS);
+    };
+    const stop = () => {
+      if (id) clearInterval(id);
+      id = undefined;
+    };
+    const onVisibility = () => (document.visibilityState === "visible" ? start() : stop());
+    document.addEventListener("visibilitychange", onVisibility);
+    start();
     return () => {
       alive = false;
-      clearInterval(id);
+      stop();
+      document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [token]);
+  }, [url]);
 
   if (gone || (error && !order)) return <main className="mx-auto max-w-md p-6 text-center text-slate-700">{error}</main>;
   if (!order) return <main className="mx-auto max-w-md p-6 text-center text-slate-500">Loading…</main>;
@@ -60,9 +88,9 @@ export function Tracker() {
           <>
             <p className="text-sm opacity-90">Your report is ready</p>
             <p className="mt-1 text-lg font-semibold">
-              {order.delivery.method === "whatsapp" && `Sent on WhatsApp to ${order.delivery.contactMasked}`}
-              {order.delivery.method === "sms" && `Download link sent by SMS to ${order.delivery.contactMasked}`}
-              {order.delivery.method === "email" && `Sent to ${order.delivery.contactMasked}`}
+              {order.delivery.method === "whatsapp" && "Sent on WhatsApp to your registered number"}
+              {order.delivery.method === "sms" && "Download link sent by SMS to your registered number"}
+              {order.delivery.method === "email" && "Sent to your registered email"}
               {order.delivery.method === "collect" && "Collect it at the lab counter (7 AM to 9 PM) with your order number"}
             </p>
           </>

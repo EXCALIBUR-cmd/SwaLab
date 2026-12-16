@@ -55,7 +55,7 @@ export const PERMISSIONS: Record<EventType, Role[]> = {
   release: ["desk", "doctor"],
   amend: ["technician", "doctor"],
   critical: ["technician", "doctor"],
-  critical_called: ["technician", "doctor", "desk"],
+  critical_called: ["technician", "doctor"], // the lab phones critical results; the desk has no clinical detail
   flag: ["collector", "desk", "technician", "doctor"],
   clear_flag: ["technician", "doctor"],
   reject: ["technician", "doctor"],

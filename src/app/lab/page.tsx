@@ -11,12 +11,28 @@ import { formatIST } from "@/lib/time";
 
 type Notice = { id: string; kind: "down" | "cancelled_run" | "closed_day"; section?: string; until?: string; runAt?: string; day?: string; reason?: string; by?: string };
 type Run = { section: string; at: string; tests: string[] };
-type Status = { lab: LabConditions; notices: Notice[]; runs: Run[] };
+type Status = { lab: LabConditions; notices: Notice[]; runs: Run[]; lastRefresh: { status: string; at: string; result: { moved: number; checked: number } | null } | null };
+type Summary = { delays: { section: string; until: string }[]; closedDays: string[] };
+
+// People outside the lab only get the delays that affect patients (server-side, see /api/lab).
+function DelaySummary({ s }: { s: Summary }) {
+  return (
+    <section className="max-w-3xl rounded-xl border bg-white p-4">
+      <h2 className="font-semibold">Delays affecting patients</h2>
+      {s.delays.length === 0 && s.closedDays.length === 0 && <p className="mt-1 text-sm text-slate-600">None right now.</p>}
+      <ul className="mt-2 space-y-1 text-sm">
+        {s.delays.map((d) => <li key={d.section}>{d.section} results delayed until {formatIST(d.until)}</li>)}
+        {s.closedDays.map((d) => <li key={d}>Lab closed on {d}</li>)}
+      </ul>
+    </section>
+  );
+}
 
 // One place to tell the system about lab-wide problems. Each change moves every affected
 // patient's expected time once, straight away, and is kept in the history.
 function LabStatus({ staff }: { staff: Actor }) {
   const [status, setStatus] = useState<Status | null>(null);
+  const [summary, setSummary] = useState<Summary | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const canReport = staff.role === "technician" || staff.role === "owner";
   const isOwner = staff.role === "owner";
@@ -31,14 +47,20 @@ function LabStatus({ staff }: { staff: Actor }) {
 
   const load = useCallback(async () => {
     const d = await readJson(await fetch("/api/lab", { cache: "no-store" }));
-    if (d.ok) setStatus(d as unknown as Status);
+    if (d.ok && d.summary) setSummary(d.summary as Summary);
+    else if (d.ok) setStatus(d as unknown as Status);
     else setMsg({ ok: false, text: d.message });
   }, []);
   useEffect(() => {
     let live = true;
     fetch("/api/lab", { cache: "no-store" })
       .then(readJson)
-      .then((d) => live && (d.ok ? setStatus(d as unknown as Status) : setMsg({ ok: false, text: d.message })));
+      .then((d) => {
+        if (!live) return;
+        if (!d.ok) return setMsg({ ok: false, text: d.message });
+        if (d.summary) setSummary(d.summary as Summary);
+        else setStatus(d as unknown as Status);
+      });
     return () => {
       live = false;
     };
@@ -55,6 +77,7 @@ function LabStatus({ staff }: { staff: Actor }) {
   const input = "rounded-lg border px-3 py-2";
   const btn = "rounded-lg bg-teal-700 px-4 py-2 text-white disabled:opacity-40";
 
+  if (summary) return <DelaySummary s={summary} />;
   if (!status) return <p>{msg?.text ?? "Loading…"}</p>;
   const queue = SECTIONS.filter((s) => status.lab.queue[s]);
 
@@ -84,7 +107,14 @@ function LabStatus({ staff }: { staff: Actor }) {
         </ul>
         <p className="mt-3 text-sm text-slate-600">
           Tubes waiting for an analyser: {queue.length ? queue.map((s) => `${s} ${status.lab.queue[s]}`).join(", ") : "none"}.
-          <span className="block text-xs text-slate-500">A long queue pushes estimates back automatically (from each analyser&apos;s tubes-per-hour).</span>
+          <span className="block text-xs text-slate-500">A long queue pushes estimates back automatically (from each analyser&apos;s tubes-per-hour). Recounted in the background a few seconds after scans.</span>
+          {status.lastRefresh && (
+            <span className="mt-1 block text-xs text-slate-500">
+              Last recalculation of patient times: {status.lastRefresh.status}
+              {status.lastRefresh.result && `, ${status.lastRefresh.result.moved} of ${status.lastRefresh.result.checked} open orders changed`}
+              {status.lastRefresh.at && ` (${formatIST(status.lastRefresh.at)})`}.
+            </span>
+          )}
         </p>
       </section>
 

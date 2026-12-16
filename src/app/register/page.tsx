@@ -13,11 +13,11 @@ type Duplicate = { orderId: string; tests: string[]; createdAt: string };
 type Result = {
   order: {
     orderId: string;
-    promise: { from: string; to: string } | null;
-    samples: { barcode: string; containerLabel: string }[];
-    tests: { name: string; barcode: string; releaseEta: string | null }[];
+    promise?: { from: string; to: string } | null;
+    tests: { code: string; name: string; expectedAt?: string | null; releaseEta?: string | null }[];
   };
-  link: string;
+  labels: { barcode: string; containerLabel: string; tests: string[] }[];
+  link: string | null;
   notice: { channel: string; to: string; text: string } | null;
   repeated?: boolean;
 };
@@ -75,7 +75,7 @@ function RegisterForm() {
           <h2 className="font-semibold">Order {result.order.orderId}: print one label per tube</h2>
           <p className="mt-1 text-xs text-slate-500">Each tube type gets its own barcode, so a bad tube can be replaced without touching the others.</p>
           <div className="mt-3 space-y-3">
-            {result.order.samples.map((s) => (
+            {result.labels.map((s) => (
               <div key={s.barcode} className="rounded border border-dashed p-3">
                 <p className="text-xs font-medium text-slate-600">{s.containerLabel}</p>
                 {/* Bar width 1.1 keeps the label inside a phone screen; still easy to scan when printed. */}
@@ -83,7 +83,7 @@ function RegisterForm() {
                   <Barcode value={s.barcode} width={1.1} height={44} fontSize={13} />
                 </div>
                 <p className="text-xs text-slate-500">
-                  {result.order.tests.filter((t) => t.barcode === s.barcode).map((t) => t.name).join(", ")}
+                  {s.tests.join(", ")}
                 </p>
               </div>
             ))}
@@ -92,7 +92,7 @@ function RegisterForm() {
             {result.order.tests.map((t) => (
               <li key={t.name} className="flex justify-between gap-4">
                 <span>{t.name}</span>
-                <span className="shrink-0 text-right text-slate-500">{t.releaseEta ? formatIST(t.releaseEta) : "-"}</span>
+                <span className="shrink-0 text-right text-slate-500">{(t.expectedAt ?? t.releaseEta) ? formatIST((t.expectedAt ?? t.releaseEta)!) : "-"}</span>
               </li>
             ))}
           </ul>
@@ -102,7 +102,11 @@ function RegisterForm() {
             </p>
           )}
           <div className="mt-5 flex flex-wrap gap-2">
-            <a href={result.link} target="_blank" className="whitespace-nowrap rounded-lg bg-teal-700 px-4 py-2 text-sm text-white">Open tracking page</a>
+            {result.link ? (
+              <a href={result.link} target="_blank" className="whitespace-nowrap rounded-lg bg-teal-700 px-4 py-2 text-sm text-white">Open tracking page</a>
+            ) : (
+              <a href={`/preview/${result.order.orderId}`} className="whitespace-nowrap rounded-lg bg-teal-700 px-4 py-2 text-sm text-white">Patient view</a>
+            )}
             <button onClick={reset} className="whitespace-nowrap rounded-lg border px-4 py-2 text-sm">Register next</button>
           </div>
         </section>

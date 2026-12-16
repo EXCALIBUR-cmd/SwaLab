@@ -1,47 +1,46 @@
-import { route } from "@/lib/api";
-import { requireStaff } from "@/lib/auth";
-import { Counter, LabEvent, Order } from "@/lib/models";
-import { CATALOG, getTest } from "@/lib/catalog";
-import { toDTO } from "@/lib/serialize";
-import { reportEta, staffView } from "@/lib/views";
+import mongoose from "mongoose";
+import { body, isResponse, query, route } from "@/lib/api";
+import { appendEvent } from "@/lib/audit";
+import { requireStaff, who } from "@/lib/auth";
+import { CONTAINER_LABEL, getTest } from "@/lib/catalog";
+import { blindIndex, encryptField, newToken, phoneHint, tokenHash } from "@/lib/crypto";
 import { stableWindow } from "@/lib/eta";
-import { registrationMessage } from "@/lib/messages";
-import { newOrder } from "@/lib/workflow";
+import { inBackground, drainJobs } from "@/lib/jobs";
+import { labSummary, AUDIENCE, reportEta, viewFor } from "@/lib/views";
 import { loadLab } from "@/lib/labStatus";
-
-import { newToken } from "@/lib/tokens";
+import { registrationMessage } from "@/lib/messages";
+import { Counter, LabEvent, Order } from "@/lib/models";
+import { boardPage, changedSince } from "@/lib/orders";
+import { can } from "@/lib/permissions";
+import { BoardQuery, RegisterBody } from "@/lib/schemas";
+import { toDTO } from "@/lib/serialize";
+import { newOrder } from "@/lib/workflow";
 
 // Front desk registers an order: one tube per container type, each with its own barcode.
+// The phone (and email, if any) is stored encrypted; the tracking link's token is shown once,
+// in the message to the patient, and only its keyed hash is stored.
 export const POST = route(async function register(req: Request) {
-  const actor = await requireStaff(req, ["desk", "owner"]);
-  if (actor instanceof Response) return actor;
-  const body = await req.json().catch(() => null);
-  const phone = String(body?.phone ?? "").replace(/\D/g, "");
-  const tests: string[] = Array.isArray(body?.tests) ? [...new Set(body.tests as string[])] : [];
-  const method = body?.delivery?.method;
-  const contact = String(body?.delivery?.contact ?? "").trim();
-
-  if (phone.length !== 10) return Response.json({ error: "Enter a 10-digit mobile number." }, { status: 400 });
-  if (tests.length === 0 || !tests.every((c) => CATALOG.some((t) => t.code === c))) return Response.json({ error: "Pick at least one test." }, { status: 400 });
-  if (!["whatsapp", "sms", "email", "collect"].includes(method)) return Response.json({ error: "Pick how the patient wants the report." }, { status: 400 });
-  if (method === "email" && !/^\S+@\S+\.\S+$/.test(contact)) return Response.json({ error: "Enter a valid email, or pick another delivery option." }, { status: 400 });
-
+  const actor = await requireStaff(req, "orders:register");
+  if (isResponse(actor)) return actor;
+  const input = await body(req, RegisterBody);
+  if (isResponse(input)) return input;
+  const { requestId, phone, tests, delivery } = input;
   const now = new Date();
-  const requestId = /^[A-Za-z0-9-]{8,64}$/.test(String(body?.requestId ?? "")) ? String(body.requestId) : undefined;
-  const link = (token: string) => `${new URL(req.url).origin}/track/${token}`;
-  if (requestId) {
-    const already = await Order.findOne({ requestId }).lean();
-    if (already) {
-      // The same form submitted twice (double click, or a retry after a timeout): answer with the
-      // order it already created instead of making a second one.
-      return Response.json({ order: staffView(toDTO(already), now, await loadLab(now)), link: link(already.trackingToken), repeated: true, notice: null });
-    }
-  }
-  // Same phone, same test, still unfinished from the last 24 hours: probably a double
-  // registration (or a family member). The desk confirms instead of a silent second order.
-  if (!body?.confirmDuplicate) {
+  const lab = await loadLab();
+
+  // The same form submitted twice (double click, retry after a timeout): return the order it
+  // already created. The link was already sent to the patient and is not stored, so none is returned.
+  const already = await Order.findOne({ requestId }).lean();
+  const labelsOf = (o: { samples: { barcode: string; container: string }[]; tests: { barcode: string; code: string }[] }) =>
+    o.samples.map((smp) => ({ barcode: smp.barcode, containerLabel: CONTAINER_LABEL[smp.container as keyof typeof CONTAINER_LABEL], tests: o.tests.filter((t) => t.barcode === smp.barcode).map((t) => getTest(t.code).name) }));
+  if (already) return Response.json({ order: viewFor(actor.role, toDTO(already), now, lab), labels: labelsOf(already), link: null, repeated: true, notice: null });
+
+  // Same phone, same test, unfinished, last 24 hours: probably a double registration. Found via
+  // the blind index, so the phone number itself is never searched or compared in the database.
+  const phoneIdx = blindIndex(phone);
+  if (!input.confirmDuplicate) {
     const open = await Order.findOne({
-      phone,
+      phoneIdx,
       releasedAt: null,
       createdAt: { $gte: new Date(now.getTime() - 24 * 3600_000) },
       tests: { $elemMatch: { code: { $in: tests }, stage: { $ne: "released" } } },
@@ -59,64 +58,109 @@ export const POST = route(async function register(req: Request) {
   const counter = await Counter.findOneAndUpdate({ _id: day }, { $inc: { seq: 1 } }, { upsert: true, returnDocument: "after" });
   const orderId = `LAB-${day}-${String(counter.seq).padStart(4, "0")}`;
   const state = newOrder(orderId, tests, now.toISOString());
-  const lab = await loadLab(now);
   const promise = stableWindow(null, reportEta(state, now, lab)!);
+  const token = newToken();
+  const contact = delivery.method === "email" ? delivery.contact : "";
 
-  let doc;
+  const session = await mongoose.startSession();
+  let created;
   try {
-    doc = await Order.create({
-      requestId,
-      orderId,
-      trackingToken: newToken(),
-      phone,
-      delivery: { method, contact: method === "email" ? contact : method === "collect" ? "" : phone },
-      samples: state.samples,
-      tests: state.tests.map((t) => ({ ...t, history: t.history.map((h) => ({ ...h, by: actor.name })) })),
-      promise,
+    await session.withTransaction(async () => {
+      [created] = await Order.create(
+        [
+          {
+            requestId,
+            orderId,
+            phoneEnc: encryptField(phone, orderId),
+            phoneIdx,
+            phoneHint: phoneHint(phone),
+            delivery: { method: delivery.method, contactEnc: contact ? encryptField(contact, orderId) : "" },
+            access: [{ h: tokenHash(token), kind: "link", createdAt: now }],
+            samples: state.samples,
+            tests: state.tests.map((t) => ({ ...t, history: t.history.map((h) => ({ ...h, by: actor.name })) })),
+            promise,
+          },
+        ],
+        { session }
+      );
+      await appendEvent(
+        { _id: crypto.randomUUID(), orderId, type: "register", actor: who(actor), serverTime: now, deviceTime: now, outcome: { ok: true, changed: true, message: `Registered ${tests.join(", ")}` } },
+        session
+      );
     });
   } catch (err) {
     // Two copies of the same form at the very same moment: the second hits the unique requestId.
-    if ((err as { code?: number })?.code === 11000 && requestId) {
+    if ((err as { code?: number })?.code === 11000) {
       const first = await Order.findOne({ requestId }).lean();
-      if (first) return Response.json({ order: staffView(toDTO(first), now, lab), link: link(first.trackingToken), repeated: true, notice: null });
+      if (first) return Response.json({ order: viewFor(actor.role, toDTO(first), now, lab), labels: labelsOf(first), link: null, repeated: true, notice: null });
     }
     throw err;
+  } finally {
+    await session.endSession();
   }
-  await LabEvent.create({ _id: crypto.randomUUID(), orderId, type: "register", actor, serverTime: now, deviceTime: now, outcome: { ok: true, changed: true, message: `Registered ${tests.join(", ")}` } });
 
-  const order = staffView(toDTO(doc.toObject()), now, lab);
-  const trackLink = link(order.trackingToken);
-  const channel = method === "whatsapp" ? "WhatsApp" : "SMS";
+  const link = `${new URL(req.url).origin}/track/${token}`;
+  const channel = delivery.method === "whatsapp" ? "WhatsApp" : "SMS";
   const slowNote = tests
     .map(getTest)
     .filter((t) => t.runMinutes >= 24 * 60)
     .map((t) => `${t.patientName} takes about ${Math.round(t.runMinutes / (24 * 60))} days in the lab.`)
     .join(" ");
+  // What to print on each tube label: container and test names (no clinical detail).
+  const labels = state.samples.map((smp) => ({
+    barcode: smp.barcode,
+    containerLabel: CONTAINER_LABEL[smp.container],
+    tests: state.tests.filter((t) => t.barcode === smp.barcode).map((t) => getTest(t.code).name),
+  }));
   return Response.json({
-    order,
-    link: trackLink,
-    notice: { channel, to: order.phoneMasked, text: registrationMessage({ channel, orderId, testNames: tests.map((c) => getTest(c).patientName), slowNote, link: trackLink, window: promise }) },
+    order: viewFor(actor.role, toDTO(created!), now, lab),
+    labels,
+    link, // shown once, to send to the patient; not stored
+    notice: { channel, to: phoneHint(phone), text: registrationMessage({ channel, orderId, testNames: tests.map((c) => getTest(c).patientName), slowNote, link, window: promise }) },
   });
 });
 
-// Desk board: open orders and those finished in the last 36 hours, plus refused scans (24 h).
+// The board: paged (oldest open orders first), each order in the shape allowed for the
+// signed-in role. With `since`, only orders changed after that time (cheap incremental refresh).
 export const GET = route(async function board(req: Request) {
-  const actor = await requireStaff(req);
-  if (actor instanceof Response) return actor;
-  const since = new Date(Date.now() - 36 * 3600_000);
-  // Every open order, however old (the oldest are often the stuck ones), plus recently finished ones.
-  // A single "latest 100" list would silently drop old open orders on a busy day.
-  const [open, done] = await Promise.all([
-    Order.find({ releasedAt: null }).sort({ createdAt: 1 }).limit(1000).lean(),
-    Order.find({ releasedAt: { $gte: since } }).sort({ releasedAt: -1 }).limit(100).lean(),
-  ]);
-  const docs = [...open, ...done];
-  const refused = await LabEvent.aggregate([
-    { $match: { serverTime: { $gte: new Date(Date.now() - 24 * 3600_000) }, "outcome.ok": false } },
-    { $group: { _id: "$orderId", n: { $sum: 1 } } },
-  ]);
-  const refusedBy = Object.fromEntries(refused.map((r) => [r._id, r.n]));
+  const actor = await requireStaff(req, "orders:board");
+  if (isResponse(actor)) return actor;
+  const q = query(req, BoardQuery);
+  if (isResponse(q)) return q;
   const now = new Date();
-  const lab = await loadLab(now);
-  return Response.json({ actor, lab, orders: docs.map((d) => ({ ...staffView(toDTO(d), now, lab), refusedScans: refusedBy[d.orderId] ?? 0 })) });
+  const audience = AUDIENCE[actor.role];
+  const lab = await loadLab();
+
+  let docs;
+  let nextCursor: string | null = null;
+  let complete = true;
+  if (q.since) {
+    ({ docs, complete } = await changedSince(new Date(q.since), 200, audience));
+  } else {
+    ({ docs, nextCursor } = await boardPage({ view: q.view, limit: q.limit, cursor: q.cursor, audience, now }));
+  }
+
+  // Refused scans in the last 24 h, for the lab and the owner: one query for this page only.
+  let refused: Record<string, number> = {};
+  if (audience === "lab" || audience === "full") {
+    const ids = docs.map((d) => d.orderId);
+    const rows = await LabEvent.aggregate<{ _id: string; n: number }>([
+      { $match: { orderId: { $in: ids }, serverTime: { $gte: new Date(now.getTime() - 24 * 3600_000) }, "outcome.ok": false } },
+      { $group: { _id: "$orderId", n: { $sum: 1 } } },
+    ]);
+    refused = Object.fromEntries(rows.map((r) => [r._id, r.n]));
+  }
+
+  inBackground(() => drainJobs({ maxJobs: 3, budgetMs: 5_000 })); // finish any due background work after replying
+  return Response.json({
+    audience,
+    serverTime: now.toISOString(),
+    nextCursor,
+    complete,
+    lab: can(actor.role, "lab:details") ? lab : labSummary(lab),
+    orders: docs.map((d) => {
+      const v = viewFor(actor.role, toDTO(d), now, lab);
+      return audience === "lab" || audience === "full" ? { ...v, refusedScans: refused[d.orderId] ?? 0 } : v;
+    }),
+  });
 });

@@ -1,6 +1,5 @@
 import type { OrderDoc } from "./models";
 import type { OrderDTO, OrderState, SampleState, TestState } from "./stages";
-import { maskEmail, maskPhone } from "./mask";
 
 const iso = (d: unknown) => (d ? new Date(d as string).toISOString() : undefined);
 
@@ -56,18 +55,12 @@ export function toState(o: OrderDoc): OrderState {
   };
 }
 
-/** Adds the masked contact details and the patient's current window. Only masked data leaves the server. */
+/** Only non-sensitive fields: contact details stay encrypted and are never part of an order view. */
 export function toDTO(o: OrderDoc): OrderDTO {
-  const contact = o.delivery?.contact ?? "";
-  const method = (o.delivery?.method ?? "collect") as OrderDTO["delivery"]["method"];
   return {
     ...toState(o),
-    trackingToken: o.trackingToken,
-    phoneMasked: maskPhone(o.phone),
-    delivery: {
-      method,
-      contactMasked: method === "email" ? maskEmail(contact) : method === "collect" ? "" : maskPhone(contact || o.phone),
-    },
+    phoneHint: o.phoneHint,
+    delivery: { method: (o.delivery?.method ?? "collect") as OrderDTO["delivery"]["method"] },
     promise: o.promise?.from ? { from: iso(o.promise.from)!, to: iso(o.promise.to)!, changes: o.promise.changes ?? 0 } : null,
   };
 }

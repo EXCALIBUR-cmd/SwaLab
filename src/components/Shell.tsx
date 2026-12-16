@@ -4,14 +4,14 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { flushQueue, postJson, useQueue, useStaff } from "@/lib/client";
 import type { Actor, Role } from "@/lib/stages";
-import { IDLE_MINUTES, idleSignOut } from "@/lib/session";
+import { can, type Capability } from "@/lib/permissions";
 
 const NAV: { href: string; label: string; roles: Role[] }[] = [
   { href: "/register", label: "Register", roles: ["desk", "owner"] },
   { href: "/board", label: "Desk board", roles: ["desk", "owner", "technician", "doctor", "collector"] },
   { href: "/station", label: "Scan station", roles: ["collector", "desk", "technician", "doctor"] },
   { href: "/review", label: "Review & release", roles: ["technician", "doctor", "desk", "owner"] },
-  { href: "/lab", label: "Lab status", roles: ["technician", "owner", "desk", "doctor"] },
+  { href: "/lab", label: "Lab status", roles: ["technician", "owner", "desk", "doctor", "collector"] },
   { href: "/staff", label: "Staff", roles: ["owner"] },
   { href: "/poster", label: "QR poster", roles: ["desk", "owner"] },
 ];
@@ -81,7 +81,8 @@ function Login({ onDone }: { onDone: (a: Actor) => void }) {
 
 // Staff pages share this header and sign-in gate. Patient pages (track, find) don't use it.
 // The gate is for convenience only; the server checks the role on every request regardless.
-export function Shell({ title, roles, children }: { title: string; roles?: Role[]; children: (staff: Actor) => React.ReactNode }) {
+// `roles` limits a page to some roles; `capability` to roles that have a capability (permissions.ts).
+export function Shell({ title, roles, capability, children }: { title: string; roles?: Role[]; capability?: Capability; children: (staff: Actor) => React.ReactNode }) {
   const { staff, setStaff } = useStaff();
   const queue = useQueue();
 
@@ -99,30 +100,31 @@ export function Shell({ title, roles, children }: { title: string; roles?: Role[
   }, [staff]);
 
   const [idleNote, setIdleNote] = useState(false);
+  const allowed = (a: Actor) => (!roles || roles.includes(a.role)) && (!capability || can(a.role, capability));
   async function signOut() {
     await postJson("/api/auth/logout", {});
     setStaff(null);
   }
 
-  // Shared lab PCs: sign out after IDLE_MINUTES with no keyboard, mouse or touch (a barcode
-  // scanner types, so scanning counts as activity). Queued offline scans are kept.
+  // The server decides when a session ends (15 idle minutes on lab PCs, sign-out by the owner,
+  // account switched off). This only notices it: every 30 s it asks, without counting as
+  // activity, and shows the sign-in screen once the server says the session is over. Network
+  // errors (e.g. a collection phone offline) never sign anyone out; queued scans are kept.
   useEffect(() => {
-    if (!staff || !idleSignOut(staff.role)) return;
-    let last = Date.now();
-    const seen = () => (last = Date.now());
-    const events = ["keydown", "pointerdown", "pointermove", "touchstart", "scroll"];
-    events.forEach((e) => window.addEventListener(e, seen, { passive: true }));
+    if (!staff) return;
     const t = setInterval(async () => {
-      if (Date.now() - last < IDLE_MINUTES * 60_000) return;
-      clearInterval(t);
-      await postJson("/api/auth/logout", {});
-      setStaff(null);
-      setIdleNote(true);
-    }, 20_000);
-    return () => {
-      events.forEach((e) => window.removeEventListener(e, seen));
-      clearInterval(t);
-    };
+      try {
+        const r = await fetch("/api/auth/me", { cache: "no-store", headers: { "X-Background": "1" } });
+        if (r.status === 401) {
+          clearInterval(t);
+          setStaff(null);
+          setIdleNote(true);
+        }
+      } catch {
+        // offline: keep going
+      }
+    }, 30_000);
+    return () => clearInterval(t);
   }, [staff, setStaff]);
 
   return (
@@ -171,17 +173,19 @@ export function Shell({ title, roles, children }: { title: string; roles?: Role[
 
       {staff === undefined && <p className="text-slate-500">Loading…</p>}
       {staff === null && idleNote && (
-        <p className="mx-auto mb-4 max-w-md rounded-lg bg-slate-100 p-3 text-sm text-slate-700">You were signed out after {IDLE_MINUTES} minutes without activity, so nobody else can use your account on this computer.</p>
+        <p className="mx-auto mb-4 max-w-md rounded-lg bg-slate-100 p-3 text-sm text-slate-700">Your session has ended (15 minutes without activity on a lab computer, or signed out by the owner). Please sign in again.</p>
       )}
       {staff === null && <Login onDone={(a) => { setIdleNote(false); setStaff(a); }} />}
-      {staff && roles && !roles.includes(staff.role) && (
+      {staff && !allowed(staff) && (
         <div className="max-w-xl rounded-xl border bg-white p-5">
-          <p className="font-medium">You are signed in as {staff.name}. This page is for: {roles.map((r) => ROLE_NAME[r]).join(", ")}.</p>
+          <p className="font-medium">
+            You are signed in as {staff.name}. This page is for: {(roles ?? (Object.keys(ROLE_NAME) as Role[]).filter((r) => !capability || can(r, capability))).map((r) => ROLE_NAME[r]).join(", ")}.
+          </p>
           <p className="mt-1 text-sm text-slate-600">Each person only sees the screens for their job, and the server checks this again on every action.</p>
           <button onClick={signOut} className="mt-4 rounded-lg bg-teal-700 px-4 py-2 text-white">Switch user</button>
         </div>
       )}
-      {staff && (!roles || roles.includes(staff.role)) && children(staff)}
+      {staff && allowed(staff) && children(staff)}
     </div>
   );
 }

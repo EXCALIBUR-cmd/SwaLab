@@ -7,16 +7,19 @@
     "test": "vitest run",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "secrets": "node scripts/gen-secrets.mjs",
+    "test:integration": "vitest run --config vitest.integration.config.mts",
+    "loadtest": "node scripts/loadtest.mjs"
   },
   "dependencies": {
     "mongoose": "^9.13.4",
-    "nanoid": "^6.0.2",
     "next": "16.5.1",
     "qrcode": "^1.5.4",
     "react": "19.3.1",
     "react-barcode": "^1.6.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
@@ -24,6 +27,7 @@
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "autocannon": "^9.0.0",
     "eslint": "^10",
     "eslint-config-next": "16.5.1",
     "tailwindcss": "4.3.3",

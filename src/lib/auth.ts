@@ -1,71 +1,28 @@
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
-import { hashPin } from "./pin";
 import { connectDB } from "./db";
+import { hashPin } from "./pin";
 import { Staff } from "./models";
-import type { Actor, Role } from "./stages";
+import { can, type Capability } from "./permissions";
+import { currentSession, sameOrigin, type SessionActorWithExpiry } from "./session";
+import type { Role } from "./stages";
 
-// Staff sign in with a staff ID and PIN. The server keeps no session table: the cookie holds
-// the staff ID and an expiry, signed with a secret. Every request re-reads the staff record,
-// so switching an account off takes effect on that person's very next click.
-
-const COOKIE = "swalab_session";
-const HOURS = 12;
-
-function secret(): string {
-  return process.env.SESSION_SECRET || createHash("sha256").update(`swalab-session:${process.env.MONGODB_URI ?? ""}`).digest("hex");
-}
-
-export { hashPin };
-
-function sign(payload: string): string {
-  return createHmac("sha256", secret()).update(payload).digest("base64url");
-}
-
-export function sessionCookie(staffId: string): string {
-  const payload = Buffer.from(JSON.stringify({ sid: staffId, exp: Date.now() + HOURS * 3600_000 })).toString("base64url");
-  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
-  return `${COOKIE}=${payload}.${sign(payload)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${HOURS * 3600}${secure}`;
-}
-
-export const clearCookie = `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
-
-function readSession(req: Request): string | null {
-  const raw = (req.headers.get("cookie") ?? "").split(/;\s*/).find((c) => c.startsWith(`${COOKIE}=`));
-  if (!raw) return null;
-  const [payload, sig] = raw.slice(COOKIE.length + 1).split(".");
-  if (!payload || !sig) return null;
-  const expected = Buffer.from(sign(payload));
-  const given = Buffer.from(sig);
-  if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null;
-  try {
-    const { sid, exp } = JSON.parse(Buffer.from(payload, "base64url").toString());
-    return typeof sid === "string" && exp > Date.now() ? sid : null;
-  } catch {
-    return null;
-  }
-}
-
-export async function currentActor(req: Request): Promise<Actor | null> {
-  const sid = readSession(req);
-  if (!sid) return null;
-  await connectDB();
-  const s = await Staff.findById(sid).lean();
-  if (!s || !s.active) return null;
-  return { staffId: s._id, name: s.name, role: s.role as Role };
-}
-
-/** Use at the top of every staff API: returns the actor, or a ready-made 401/403 response. */
-export async function requireStaff(req: Request, roles?: Role[]): Promise<Actor | Response> {
-  const actor = await currentActor(req);
+// Every staff API starts with requireStaff(req, capability). It returns the signed-in person, or
+// a ready-made response: 403 for a request from another site, 401 without a valid server-side
+// session, 403 when the person's role doesn't have the capability.
+export async function requireStaff(req: Request, capability?: Capability): Promise<SessionActorWithExpiry | Response> {
+  if (!sameOrigin(req)) return Response.json({ ok: false, message: "Request refused: it did not come from this site." }, { status: 403 });
+  // Automatic refreshes (board polling) send X-Background: 1 and don't count as activity, so a
+  // screen left open on a shared PC still signs out after the idle limit.
+  const actor = await currentSession(req, new Date(), { touch: req.headers.get("x-background") !== "1" });
   if (!actor) return Response.json({ ok: false, error: "Please sign in.", message: "Please sign in." }, { status: 401 });
-  if (roles && !roles.includes(actor.role)) {
+  if (capability && !can(actor.role, capability)) {
     const message = `${actor.name} (${actor.role}) is not allowed to do this.`;
     return Response.json({ ok: false, error: message, message }, { status: 403 });
   }
   return actor;
 }
 
-// MOCKED demo accounts, created on first use. A real lab would issue personal credentials.
+// MOCKED demo accounts, created on first use. A real lab would issue personal credentials and
+// have each person set their own PIN.
 export const DEMO_STAFF: { id: string; name: string; role: Role; pin: string }[] = [
   { id: "D1", name: "Asha (front desk)", role: "desk", pin: "1111" },
   { id: "C1", name: "Ravi (home collection)", role: "collector", pin: "2222" },
@@ -77,5 +34,11 @@ export const DEMO_STAFF: { id: string; name: string; role: Role; pin: string }[]
 export async function ensureDemoStaff() {
   await connectDB();
   if ((await Staff.estimatedDocumentCount()) > 0) return;
-  await Staff.insertMany(DEMO_STAFF.map((s) => ({ _id: s.id, name: s.name, role: s.role, pinHash: hashPin(s.id, s.pin), active: true })));
+  const docs = await Promise.all(DEMO_STAFF.map(async (s) => ({ _id: s.id, name: s.name, role: s.role, pinHash: await hashPin(s.pin), active: true })));
+  await Staff.insertMany(docs, { ordered: false }).catch((err: { code?: number }) => {
+    if (err?.code !== 11000) throw err; // two first requests at once: the other one already seeded
+  });
 }
+
+/** Only who did it goes into the audit log, never session details. */
+export const who = (a: { staffId: string; name: string; role: Role }) => ({ staffId: a.staffId, name: a.name, role: a.role });
